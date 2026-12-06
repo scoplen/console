@@ -5,3 +5,7 @@
 # React Router
 /.react-router/
 /build/
+
+# Verified WASM runtime & bounded static console output
+/.browser/
+/dist/

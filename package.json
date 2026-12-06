@@ -1,29 +1,43 @@
 {
-  "name": "console",
+  "name": "@scoplen/console",
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "react-router build",
-    "dev": "react-router dev",
+    "build": "node scripts/prepare-browser.mjs --check && react-router build && node scripts/build-assets.mjs",
+    "dev": "node scripts/prepare-browser.mjs --check && react-router dev --host 127.0.0.1 --port 5193 --strictPort",
+    "prepare:browser": "node scripts/prepare-browser.mjs",
+    "preview": "vite preview --host 127.0.0.1 --port 5193 --strictPort",
     "start": "react-router-serve ./build/server/index.js",
-    "typecheck": "react-router typegen && tsc"
+    "test": "vitest run",
+    "typecheck": "node scripts/prepare-browser.mjs --check && react-router typegen && tsc --noEmit"
   },
   "dependencies": {
+    "@fontsource-variable/inter": "^5.3.1",
+    "@fontsource-variable/jetbrains-mono": "^5.3.1",
+    "@fontsource-variable/lora": "^5.3.1",
     "@react-router/node": "^8.5.3",
     "@react-router/serve": "^8.5.3",
+    "class-variance-authority": "^0.7.1",
+    "clsx": "^2.1.1",
     "isbot": "^5.1.36",
+    "lucide-react": "^1.88.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "react-router": "^8.5.3"
+    "react-router": "^8.5.3",
+    "tailwind-merge": "^3.7.3"
   },
   "devDependencies": {
     "@react-router/dev": "^8.5.3",
     "@tailwindcss/vite": "^4.2.2",
+    "@testing-library/jest-dom": "^8.0.0",
+    "@testing-library/react": "^16.3.3",
     "@types/node": "^22",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
+    "jsdom": "^31.0.1",
     "tailwindcss": "^4.2.2",
     "typescript": "^5.9.3",
-    "vite": "^8.0.3"
+    "vite": "^8.0.3",
+    "vitest": "^5.1.2"
   }
 }

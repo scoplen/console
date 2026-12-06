@@ -1,15 +1,341 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/*
+ * Scoplen web console design tokens and base styles.
+ * Aligned with `scoplen/client` (`web/ui/src/styles.css`) and `18-visual-identity.md`,
+ * strictly adhering to `scoplen-server` `style-src 'self'` CSP (zero inline styles).
+ */
 @import "tailwindcss";
+@import "@fontsource-variable/inter";
+@import "@fontsource-variable/lora";
+@import "@fontsource-variable/jetbrains-mono";
+@import "./styles/themes.css";
 
-@theme {
-  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif,
-    "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
+@font-face {
+  font-family: "Scoplen Serif SC";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("./fonts/scoplen-serif-sc.woff2") format("woff2");
 }
 
-html,
-body {
-  @apply bg-white dark:bg-gray-950;
+@source "./";
 
-  @media (prefers-color-scheme: dark) {
-    color-scheme: dark;
+:root {
+  --font-sans:
+    "Inter Variable", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei",
+    "Noto Sans CJK SC", system-ui, sans-serif;
+  --font-serif: "Lora Variable", "Scoplen Serif SC", "Songti SC", serif;
+  --font-mono:
+    "JetBrains Mono Variable", ui-monospace, "SF Mono", Menlo, Consolas,
+    monospace;
+
+  --duration-micro: 100ms;
+  --duration-state: 160ms;
+  --duration-overlay: 220ms;
+  --duration-expressive: 360ms;
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+@media (prefers-contrast: more) {
+  [data-theme][data-scheme] {
+    --muted-foreground: var(--foreground);
+    --border: var(--foreground);
+    --border-strong: var(--foreground);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --duration-micro: 0ms;
+    --duration-state: 0ms;
+    --duration-overlay: 0ms;
+    --duration-expressive: 0ms;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Bridge Scoplen theme variables into standard shadcn/ui semantic variables. */
+[data-theme][data-scheme] {
+  --card: var(--raised);
+  --card-foreground: var(--foreground);
+  --popover: var(--raised);
+  --popover-foreground: var(--foreground);
+  --secondary: var(--inset);
+  --secondary-foreground: var(--foreground);
+  --muted: var(--inset);
+  --accent: var(--inset);
+  --accent-foreground: var(--foreground);
+  --destructive: var(--attention);
+  --destructive-foreground: var(--attention-foreground);
+  --input: var(--border-strong);
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-raised: var(--raised);
+  --color-inset: var(--inset);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
+  --color-input: var(--input);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-attention: var(--attention);
+  --color-attention-foreground: var(--attention-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-ring: var(--ring);
+  --color-egg: var(--egg);
+  --font-display: var(--scoplen-font-display);
+  --radius-sm: var(--scoplen-radius-sm);
+  --radius-md: var(--scoplen-radius-md);
+  --radius-lg: var(--scoplen-radius-lg);
+  --radius-xl: var(--scoplen-radius-xl);
+  --shadow-popover: var(--scoplen-shadow-popover);
+  --shadow-overlay: var(--scoplen-shadow-overlay);
+  --font-sans: var(--font-sans);
+  --font-serif: var(--font-serif);
+  --font-mono: var(--font-mono);
+}
+
+@layer base {
+  html,
+  [data-theme] {
+    background: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  html,
+  body {
+    height: 100%;
+    margin: 0;
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+  ::selection {
+    background: color-mix(in srgb, var(--primary) 28%, transparent);
+  }
+
+  :lang(zh-Hans) {
+    text-autospace: normal;
+  }
+  :lang(zh-Hans) :is(h1, h2, h3) {
+    font-weight: 600;
+    letter-spacing: 0;
+    line-height: 1.35;
+  }
+  :lang(zh-Hans) :is(p, li, dd) {
+    line-height: 1.75;
+  }
+}
+
+@layer components {
+  .ui-display {
+    font-family: var(--font-display);
+    font-weight: var(--scoplen-display-weight);
+    letter-spacing: var(--scoplen-display-tracking);
+  }
+  .ui-surface {
+    border: var(--scoplen-border-width) solid var(--border);
+    border-radius: var(--scoplen-radius-lg);
+    background: var(--raised);
+    box-shadow: var(--scoplen-shadow-card);
+  }
+  .ui-control {
+    border: var(--scoplen-border-width) solid var(--scoplen-control-border);
+    box-shadow: var(--scoplen-shadow-control);
+  }
+  .ui-control:enabled:active {
+    transform: var(--scoplen-press);
+    box-shadow: none;
+  }
+  .ui-input {
+    border: var(--scoplen-border-width) solid var(--border-strong);
+    border-radius: var(--scoplen-radius-md);
+    background: var(--raised);
+    color: var(--foreground);
+    transition:
+      border-color var(--duration-micro),
+      box-shadow var(--duration-micro);
+  }
+  .ui-input::placeholder {
+    color: var(--muted-foreground);
+  }
+  .ui-input:focus-visible {
+    border-color: var(--primary);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 24%, transparent);
+    outline: none;
+  }
+  .ui-input[aria-invalid="true"] {
+    border-color: var(--attention);
+  }
+  .ui-select {
+    appearance: none;
+    border: var(--scoplen-border-width) solid var(--border-strong);
+    border-radius: var(--scoplen-radius-md);
+    background-color: var(--raised);
+    color: var(--foreground);
+    transition:
+      border-color var(--duration-micro),
+      box-shadow var(--duration-micro);
+  }
+  .ui-select:focus-visible {
+    border-color: var(--primary);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 24%, transparent);
+    outline: none;
+  }
+}
+
+/* Native <dialog> centering & backdrop without inline styles. */
+dialog.scoplen-dialog {
+  margin: auto;
+  max-height: 84dvh;
+  width: min(34rem, calc(100vw - 2rem));
+  border: var(--scoplen-border-width) solid var(--border);
+  border-radius: var(--scoplen-radius-xl);
+  background: var(--raised);
+  color: var(--foreground);
+  box-shadow: var(--scoplen-shadow-overlay);
+  padding: 0;
+  overflow: hidden;
+}
+dialog.scoplen-dialog[data-wide="true"] {
+  width: min(44rem, calc(100vw - 2rem));
+}
+dialog.scoplen-dialog::backdrop {
+  background: color-mix(in srgb, var(--foreground) 28%, transparent);
+  backdrop-filter: blur(2px);
+}
+dialog.scoplen-dialog[open] {
+  animation: scoplen-rise var(--duration-overlay) var(--ease-spring);
+}
+
+/* Lockup scale presets (no inline fontSize style attributes). */
+.scoplen-lockup-sm {
+  font-size: 1.0625rem;
+  line-height: 1;
+  gap: 0.2em;
+}
+.scoplen-lockup-md {
+  font-size: 1.375rem;
+  line-height: 1;
+  gap: 0.2em;
+}
+.scoplen-lockup-lg {
+  font-size: 1.75rem;
+  line-height: 1;
+  gap: 0.2em;
+}
+
+/* The Scoplen mark's face transitions. */
+.scoplen-mark-body,
+.scoplen-mark-tilt {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+}
+.scoplen-mark-tilt {
+  transition: transform var(--duration-expressive) var(--ease-spring);
+}
+.scoplen-mark-face,
+.scoplen-mark [data-eye] {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.scoplen-mark [data-eye],
+.scoplen-mark-look {
+  transition: transform var(--duration-state) var(--ease-out);
+}
+.scoplen-mark[data-mood="awake"] [data-eye="wink"] {
+  transform: translateY(-4.5px) scale(0.69, 2.57);
+}
+.scoplen-mark[data-mood="closed"] [data-eye="open"] {
+  transform: translateY(4.5px) scale(1.44, 0.39);
+}
+.scoplen-mark[data-mood="low"] [data-eye="open"] {
+  transform: translateY(3px) scale(0.8, 0.75);
+}
+.scoplen-mark[data-mood="low"] [data-eye="wink"] {
+  transform: translateY(-1.5px) scale(0.55, 1.9);
+}
+
+/* Selected item open-eye pick pill. */
+.scoplen-pick {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  width: 0.3125rem;
+  height: 1rem;
+  margin-top: -0.5rem;
+  border-radius: 999px;
+  background: var(--primary);
+  pointer-events: none;
+  animation:
+    scoplen-pick-in var(--duration-expressive) var(--ease-spring),
+    scoplen-pick-blink 240ms ease-in-out
+      calc(var(--duration-expressive) + 120ms);
+}
+@keyframes scoplen-pick-in {
+  from {
+    transform: scaleY(0);
+  }
+}
+@keyframes scoplen-pick-blink {
+  50% {
+    transform: scaleY(0.12);
+  }
+}
+
+.scoplen-notice {
+  animation: scoplen-notice-in var(--duration-expressive) var(--ease-spring);
+}
+@keyframes scoplen-notice-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.94);
+  }
+}
+
+.scoplen-rise {
+  animation: scoplen-rise var(--duration-expressive) var(--ease-out);
+}
+@keyframes scoplen-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+.scoplen-slide-in {
+  animation: scoplen-slide-in var(--duration-overlay) var(--ease-out);
+}
+@keyframes scoplen-slide-in {
+  from {
+    opacity: 0;
+    transform: translateX(16px);
   }
 }
