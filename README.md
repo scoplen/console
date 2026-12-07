@@ -29,10 +29,11 @@ Maturity is Exploration and maintenance is Active.
 The production application calls the public Scoplen API at the same deployment HTTPS
 origin. Plystra Cloud's resource view manages hosted provisioning, lifecycle and usage
 in `plystra/cloud-web`. Native Account and Operator authority comes from Scoplen.
-The pinned types already describe D-177 hosted Team binding. Native `/bind-team` and
-its approval routes still need implementation. The in-tree Server Console currently
-has the D-174 Device sign-in proof and D-175 certificate-governance controls. Their
-adoption in this frontend remains part of the migration.
+The pinned types describe D-177 hosted Team binding with the D-181 hosting service
+and tenant fields. Native `/bind-team` and its approval routes still need implementation.
+The in-tree Server Console currently has the D-174 Device sign-in proof and D-175
+certificate-governance controls. Their adoption in this frontend remains part of the
+migration.
 [Acceptance and migration status](https://github.com/plystra/scoplen-docs/blob/main/17-implementation-roadmap.md#gate-v11-web-console)
 
 ## Development & Commands
