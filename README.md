@@ -1,8 +1,13 @@
 # Scoplen Web Console (`@scoplen/console`)
 
-Scoplen is a Plystra project.
+Scoplen is a Plystra project. This repository uses [AGPL-3.0-only](LICENSE)
+and follows the Server's Developer Certificate of Origin contribution rules.
+[Contributing](CONTRIBUTING.md)
 
-Web management console for `scoplen-server`, built with **React Router (SPA mode)** and **CSP-safe `shadcn/ui` primitives**, aligned visually and structurally with `scoplen/client`.
+The independent source repository for Scoplen's native Web Console. It builds a React
+Router SPA with the Scoplen visual identity for teams and deployment operators.
+Maturity is Exploration and maintenance is Active.
+[Repository boundary](https://github.com/plystra/scoplen-docs/blob/main/02-workspace-and-repositories.md) · [Project principles](PROJECT_PRINCIPLES.md)
 
 ## Design & Architecture
 
@@ -16,15 +21,25 @@ Web management console for `scoplen-server`, built with **React Router (SPA mode
   - Vite `assetsInlineLimit: 0` guarantees all `.woff2` font files are emitted as same-origin assets (`font-src 'self'`).
 - **Cryptography & Policy Tooling**:
   - Uses `@scoplen/browser` (Rust/WASM staged in `.browser/`) for client-side operator proofs, WebAuthn/passkey and Argon2id worker handshakes, OpenSSH import parsing, and Rust-backed Cedar rule generation.
+  - The generated API types and private browser package share one exact published `scoplen/proto` pin in `scripts/sync-console-contract.mjs`. K-8 records the versioned `@scoplen/terminal` delivery for future terminal and playback integration.
 - **Routes**:
-  - `/` & `/join-team`: Team member sign-in (`AccountApp`) and `TeamWorkspace` (Hosts split-pane, Host details inspector, Host groups, Logins, Routes, Snippets, Access rules, Host Grants, Requests, Member groups, Members, Invitations, Audit verification, and Team settings / Plystra Auth OIDC federation).
-  - `/operator` & `/setup`: Operator session setup and hardware-backed passkey sign-in (`OperatorView`).
+  - `/` and `/join-team` open native Account password sign-in and the team workspace. Team operations use the Server's current Membership and Cedar checks. A Team invitation resolves in this Account session.
+  - `/operator` and `/setup` open the deployment Operator passkey path. Setup registers the first credential. A fresh passkey sign-in opens the separate Operator session.
+
+The production application calls the public Scoplen API at the same deployment HTTPS
+origin. Plystra Cloud's resource view manages hosted provisioning, lifecycle and usage
+in `plystra/cloud-web`. Native Account and Operator authority comes from Scoplen.
+The pinned types already describe D-177 hosted Team binding. Native `/bind-team` and
+its approval routes still need implementation. The in-tree Server Console currently
+has the D-174 Device sign-in proof and D-175 certificate-governance controls. Their
+adoption in this frontend remains part of the migration.
+[Acceptance and migration status](https://github.com/plystra/scoplen-docs/blob/main/17-implementation-roadmap.md#gate-v11-web-console)
 
 ## Development & Commands
 
 ```bash
-# Install dependencies
-bun install
+# Install locked dependencies
+bun install --frozen-lockfile
 
 # Build verified @scoplen/browser WASM from the pinned public Proto archive
 bun run prepare:browser
@@ -32,14 +47,23 @@ bun run prepare:browser
 # Refresh the checked-in protocol types after changing the Proto pin
 node scripts/sync-console-contract.mjs
 
-# Start local HMR dev server on http://127.0.0.1:5193
+# Start the local dev server for UI work
 bun run dev
-# Tip: append ?demo=1 in development to preview the full interactive TeamWorkspace locally
 ```
+
+The shared WASM build requires Node 24, Rust 1.99.0 with the
+`wasm32-unknown-unknown` target, wasm-bindgen-cli 0.2.129, and a native C
+toolchain. Linux also needs Clang and LLVM's `llvm-ar`. The dev-only
+`http://127.0.0.1:5193/?demo=1` uses the fixture team transport. For native
+authentication testing, serve the production build on the Scoplen HTTPS origin.
+[Shared browser tools](https://github.com/scoplen/proto/blob/main/crates/scoplen-browser/README.md)
 
 ## Verification & Production Build
 
 ```bash
+# Verify the generated types against the exact Proto pin
+node scripts/sync-console-contract.mjs --check
+
 # Verify browser WASM checksum, React Router route types, and TypeScript
 bun run typecheck
 
@@ -52,8 +76,20 @@ bun run test
 
 Tailwind limits utility detection to `app/` for reproducible CSS builds across checkouts.
 
-`bun run build` validates all generated assets against `scoplen-server`'s `console.rs` bounds (`<= 256` assets, single `.wasm <= 8 MiB`, non-WASM assets `<= 2 MiB`, total bundle `<= 16 MiB`, and zero `data:font/` URIs in CSS). Point `scoplen-server` at the build output with:
+`bun run build` emits a static entry, assets, licenses and v1 `manifest.json` in
+`dist/`. The build checks the Server loader's limits of 256 assets, one WASM
+module up to 8 MiB, other assets up to 2 MiB each, and a 16 MiB total. Fonts
+are same-origin files. Before starting the Server API role, set
+`console.assets_dir` to the absolute build directory or apply the environment
+override.
 
 ```text
 SPL_CONSOLE_ASSETS_DIR=/path/to/console/dist
 ```
+
+Server validates the manifest on startup and serves only the supported entries and
+listed assets. An invalid or missing bundle returns a clear 503 on the Console
+routes. Health, readiness and public API checks retain their own behavior. Server CI,
+Docker and the offline Personal image currently build their default assets from
+`server/web/console`. The independent build uses the same serving contract.
+[Server runtime configuration](https://github.com/plystra/scoplen-docs/blob/main/12-server-architecture.md#7-web-console)

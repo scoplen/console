@@ -1,1 +1,2 @@
 app/lib/protocol/generated/api.ts text eol=lf
+scripts/*-dco.sh text eol=lf
