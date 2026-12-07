@@ -4,7 +4,7 @@
  * Aligned with `scoplen/client` (`web/ui/src/styles.css`) and `18-visual-identity.md`,
  * strictly adhering to `scoplen-server` `style-src 'self'` CSP (zero inline styles).
  */
-@import "tailwindcss";
+@import "tailwindcss" source(none);
 @import "@fontsource-variable/inter";
 @import "@fontsource-variable/lora";
 @import "@fontsource-variable/jetbrains-mono";

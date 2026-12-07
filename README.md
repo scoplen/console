@@ -50,6 +50,8 @@ bun run build
 bun run test
 ```
 
+Tailwind limits utility detection to `app/` for reproducible CSS builds across checkouts.
+
 `bun run build` validates all generated assets against `scoplen-server`'s `console.rs` bounds (`<= 256` assets, single `.wasm <= 8 MiB`, non-WASM assets `<= 2 MiB`, total bundle `<= 16 MiB`, and zero `data:font/` URIs in CSS). Point `scoplen-server` at the build output with:
 
 ```text
