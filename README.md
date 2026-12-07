@@ -26,10 +26,10 @@ Web management console for `scoplen-server`, built with **React Router (SPA mode
 # Install dependencies
 bun install
 
-# Refresh verified @scoplen/browser WASM from ../server/web/console/.browser
+# Build verified @scoplen/browser WASM from the pinned public Proto archive
 bun run prepare:browser
 
-# Refresh checked-in OpenAPI / protocol contract if server contracts changed
+# Refresh the checked-in protocol types after changing the Proto pin
 node scripts/sync-console-contract.mjs
 
 # Start local HMR dev server on http://127.0.0.1:5193
@@ -43,11 +43,11 @@ bun run dev
 # Verify browser WASM checksum, React Router route types, and TypeScript
 bun run typecheck
 
-# Run full Vitest unit & CSP/manifest compliance suite
-bun run test
-
 # Build SPA bundle and generate verified dist/index.html + dist/manifest.json (v1)
 bun run build
+
+# Run Vitest, including CSP and compliance checks against the generated manifest
+bun run test
 ```
 
 `bun run build` validates all generated assets against `scoplen-server`'s `console.rs` bounds (`<= 256` assets, single `.wasm <= 8 MiB`, non-WASM assets `<= 2 MiB`, total bundle `<= 16 MiB`, and zero `data:font/` URIs in CSS). Point `scoplen-server` at the build output with:
