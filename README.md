@@ -28,7 +28,7 @@ Maturity is Exploration and maintenance is Active.
   - `/operator` and `/setup` open the deployment Operator passkey path. Setup registers the first credential. A fresh passkey sign-in opens the separate Operator session.
 
 The production application calls the public Scoplen API at the same deployment HTTPS
-origin. Plystra Cloud's resource view manages hosted provisioning, lifecycle and usage
+origin. The airily.io resource view manages hosted provisioning, lifecycle and usage
 in `plystra/cloud-web`. Native Account and Operator authority comes from Scoplen.
 Hosted Team binding uses the D-181 hosting service and tenant fields. Serve the bundle
 from a Server with hosted Team binding enabled. After confirming as the native Owner,

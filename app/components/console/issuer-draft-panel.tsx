@@ -540,7 +540,7 @@ export function IssuerDraftPanel({
       <CardHeader>
         <CardTitle>
           <span id="issuer-draft-heading">
-            {t("Connect Plystra Auth", "连接 Plystra Auth")}
+            {t("Connect EvenRel", "连接 EvenRel")}
           </span>
         </CardTitle>
         <Badge variant="outline">OIDC Federation</Badge>

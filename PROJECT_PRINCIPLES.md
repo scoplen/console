@@ -12,7 +12,7 @@ project's Plystra Craft adoption record. [Scoplen project principles](https://gi
 - The production frontend loads from the deployment's HTTPS origin. Password and
   Operator passkey workflows use separate native sessions. Team actions are
   authorized through the current native Membership and Cedar checks. Hosting
-  allocation and usage management belong to Plystra Cloud.
+  allocation and usage management belong to airily.io.
 
 ## Verification
 
