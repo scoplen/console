@@ -24,13 +24,16 @@ Maturity is Exploration and maintenance is Active.
   - The generated API types and private browser package share one exact published `scoplen/proto` pin in `scripts/sync-console-contract.mjs`. K-8 records the versioned `@scoplen/terminal` delivery for future terminal and playback integration.
 - **Routes**:
   - `/` and `/join-team` open native Account password sign-in and the team workspace. Team operations use the Server's current Membership and Cedar checks. A Team invitation resolves in this Account session.
+  - `/bind-team` opens a registered hosting service's Organization binding request. A current native Owner signs in, selects their Organization, and reviews the service origin, tenant and allocation before approval.
   - `/operator` and `/setup` open the deployment Operator passkey path. Setup registers the first credential. A fresh passkey sign-in opens the separate Operator session.
 
 The production application calls the public Scoplen API at the same deployment HTTPS
 origin. Plystra Cloud's resource view manages hosted provisioning, lifecycle and usage
 in `plystra/cloud-web`. Native Account and Operator authority comes from Scoplen.
-The pinned types describe D-177 hosted Team binding with the D-181 hosting service
-and tenant fields. Native `/bind-team` and its approval routes still need implementation.
+Hosted Team binding uses the D-181 hosting service and tenant fields. Serve the bundle
+from a Server with hosted Team binding enabled. After confirming as the native Owner,
+return to the hosting service to complete the binding before signing out. If the
+Console reloads, reopen the request from the hosting service.
 The in-tree Server Console currently has the D-174 Device sign-in proof and D-175
 certificate-governance controls. Their adoption in this frontend remains part of the
 migration.

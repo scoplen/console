@@ -18,7 +18,9 @@ import type { InventoryOpenSshParser } from "~/lib/protocol/inventory-openssh";
 import type { RuleGenerator } from "~/lib/protocol/rule-generator";
 import type { InvitationCrypto } from "~/lib/protocol/invitation";
 import { TeamApi } from "~/lib/protocol/team";
+import { cn } from "~/lib/utils";
 import { ConsoleHeader } from "./console-header";
+import { TeamBindingUnavailable, TeamBindingView } from "./team-binding-view";
 import { TeamWorkspace } from "./team-workspace";
 
 type Translate = (en: string, zh: string) => string;
@@ -108,6 +110,7 @@ export function AccountApp({
   origin,
   shared,
   initialTarget,
+  bindingAttempt,
   invalidLink,
   unavailable,
   demoWorkspace,
@@ -121,11 +124,13 @@ export function AccountApp({
     openssh: InventoryOpenSshParser;
   };
   initialTarget?: JoinTarget;
+  bindingAttempt?: string | null;
   invalidLink: boolean;
   unavailable?: "https" | "browser";
   demoWorkspace?: { api: TeamApi; username: string };
 }) {
   const { t } = useLocale();
+  const binding = bindingAttempt !== undefined;
   const [, redraw] = useReducer((value: number) => value + 1, 0);
   const [api, setApi] = useState<TeamApi | undefined>(demoWorkspace?.api);
   const [username, setUsername] = useState(demoWorkspace?.username ?? "");
@@ -148,8 +153,8 @@ export function AccountApp({
   const title = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
-    document.title = `Scoplen · ${t("Team console", "团队控制台")}`;
-  }, [t]);
+    document.title = `Scoplen · ${binding ? t("Team binding", "团队绑定") : t("Team console", "团队控制台")}`;
+  }, [binding, t]);
 
   useEffect(() => client?.subscribe(redraw), [client]);
 
@@ -215,31 +220,46 @@ export function AccountApp({
     }
   }
 
+  if (bindingAttempt === null) return <TeamBindingUnavailable />;
+
   if ((client?.authenticated || demoWorkspace) && api) {
+    const session = {
+      busy,
+      blocked: client?.blocked ?? false,
+      message: failure
+        ? authFeedback(failure, t)
+        : client?.logoutState === "expired"
+          ? t(
+              "Sign out remains unconfirmed and its retry window has expired. Lock this tab to remove local access.",
+              "退出登录仍未确认，且重试期限已过。请锁定此标签页以清除本地访问。",
+            )
+          : "",
+      expired: client?.logoutState === "expired",
+    };
+    const lock = () => {
+      client?.lock();
+      setApi(undefined);
+      setFailure(undefined);
+    };
+    if (bindingAttempt) {
+      return (
+        <TeamBindingView
+          api={api}
+          attempt={bindingAttempt}
+          session={session}
+          onLock={lock}
+          onSignOut={signOut}
+        />
+      );
+    }
     return (
       <TeamWorkspace
         api={api}
         username={username}
         shared={shared}
         initialTarget={initialTarget}
-        session={{
-          busy,
-          blocked: client?.blocked ?? false,
-          message: failure
-            ? authFeedback(failure, t)
-            : client?.logoutState === "expired"
-              ? t(
-                  "Sign out remains unconfirmed and its retry window has expired. Lock this tab to remove local access.",
-                  "退出登录仍未确认，且重试期限已过。请锁定此标签页以清除本地访问。",
-                )
-              : "",
-          expired: client?.logoutState === "expired",
-        }}
-        onLock={() => {
-          client?.lock();
-          setApi(undefined);
-          setFailure(undefined);
-        }}
+        session={session}
+        onLock={lock}
         onSignOut={signOut}
       />
     );
@@ -286,11 +306,12 @@ export function AccountApp({
   return (
     <div className="flex h-dvh flex-col overflow-hidden bg-background text-foreground">
       <ConsoleHeader
-        contextLabel={t("Team console", "团队控制台")}
-        crossLink={{
-          href: "/operator",
-          label: t("Operator access", "Operator 入口"),
-        }}
+        contextLabel={binding ? t("Team binding", "团队绑定") : t("Team console", "团队控制台")}
+        crossLink={
+          binding
+            ? undefined
+            : { href: "/operator", label: t("Operator access", "Operator 入口") }
+        }
       />
 
       <main
@@ -298,7 +319,10 @@ export function AccountApp({
         tabIndex={-1}
         className="min-h-0 flex-1 overflow-y-auto focus:outline-none"
       >
-        <div className="mx-auto grid max-w-5xl gap-6 px-4 py-8 sm:px-6 lg:grid-cols-[minmax(0,1.25fr)_minmax(18rem,0.9fr)] lg:items-start lg:py-12">
+        <div className={cn(
+          "mx-auto grid gap-6 px-4 py-8 sm:px-6 lg:items-start lg:py-12",
+          binding ? "max-w-xl" : "max-w-5xl lg:grid-cols-[minmax(0,1.25fr)_minmax(18rem,0.9fr)]",
+        )}>
           <Card className="scoplen-rise p-6 sm:p-8">
             <div className="flex items-start gap-4">
               <div
@@ -319,9 +343,11 @@ export function AccountApp({
               </div>
               <div className="min-w-0 flex-1">
                 <p className="m-0 font-mono text-xs tracking-wide text-muted-foreground uppercase">
-                  {initialTarget
-                    ? t("Team invitation", "团队邀请")
-                    : t("Existing Account", "现有账号")}
+                  {binding
+                    ? t("Team binding", "团队绑定")
+                    : initialTarget
+                      ? t("Team invitation", "团队邀请")
+                      : t("Existing Account", "现有账号")}
                 </p>
                 <h1
                   id="account-title"
@@ -329,16 +355,23 @@ export function AccountApp({
                   tabIndex={-1}
                   className="ui-display mt-1 mb-0 text-2xl leading-tight outline-none sm:text-3xl"
                 >
-                  {t("Sign in to your teams", "登录您的团队")}
+                  {binding
+                    ? t("Sign in to confirm the binding", "登录以确认绑定")
+                    : t("Sign in to your teams", "登录您的团队")}
                 </h1>
               </div>
             </div>
 
             <p className="select-text m-0 text-sm leading-relaxed text-muted-foreground">
-              {t(
-                "Manage your teams, members and shared access with your existing Account. Use this deployment's exact username and password.",
-                "使用现有账号管理团队、成员及共享访问。请输入此部署的精确用户名及密码。",
-              )}
+              {binding
+                ? t(
+                    "Use your Scoplen Account on this deployment. The organization’s current Owner can review and approve the hosting request.",
+                    "请使用您在此部署上的 Scoplen 账号登录。组织的当前所有者可以审阅并确认托管请求。",
+                  )
+                : t(
+                    "Manage your teams, members and shared access with your existing Account. Use this deployment's exact username and password.",
+                    "使用现有账号管理团队、成员及共享访问。请输入此部署的精确用户名及密码。",
+                  )}
             </p>
 
             {unavailableText ? (
@@ -400,7 +433,7 @@ export function AccountApp({
               }}
             >
               <fieldset
-                disabled={busy || Boolean(unavailable)}
+                disabled={busy || Boolean(unavailable) || !client}
                 className="m-0 border-0 p-0"
               >
                 <FieldGroup>
@@ -431,14 +464,10 @@ export function AccountApp({
                   <FormField
                     label={t("Account password", "账号密码")}
                     htmlFor="scoplen-login-password"
-                    hint={
-                      focusField === "password"
-                        ? t(
-                            "Argon2 verification runs inside an isolated Web Worker.",
-                            "密码校验在隔离的 Web Worker 中执行，不离开本机。",
-                          )
-                        : undefined
-                    }
+                    hint={t(
+                      "Argon2 verification runs inside an isolated Web Worker.",
+                      "密码校验在隔离的 Web Worker 中执行，不离开本机。",
+                    )}
                   >
                     <Input
                       id="scoplen-login-password"
@@ -474,15 +503,17 @@ export function AccountApp({
               </fieldset>
             </form>
 
-            <p className="select-text m-0 border-t border-border pt-4 text-xs leading-relaxed text-muted-foreground">
-              {t(
-                "Create an Account, recover a password and open a Personal vault in the desktop app. This console does not open SSH sessions.",
-                "请在桌面端创建账号、恢复密码及打开个人保险库。本控制台不会发起 SSH 会话。",
-              )}
-            </p>
+            {!binding && (
+              <p className="select-text m-0 border-t border-border pt-4 text-xs leading-relaxed text-muted-foreground">
+                {t(
+                  "Create an Account, recover a password and open a Personal vault in the desktop app. This console does not open SSH sessions.",
+                  "请在桌面端创建账号、恢复密码及打开个人保险库。本控制台不会发起 SSH 会话。",
+                )}
+              </p>
+            )}
           </Card>
 
-          <div className="flex flex-col gap-4">
+          {!binding && <div className="flex flex-col gap-4">
             <Card>
               <CardHeader>
                 <CardTitle>
@@ -572,7 +603,7 @@ export function AccountApp({
                 </div>
               </CardContent>
             </Card>
-          </div>
+          </div>}
         </div>
       </main>
     </div>

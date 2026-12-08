@@ -12,11 +12,15 @@ import workerUrl from "~/lib/protocol/password-worker?worker&url";
 export default function TeamConsoleRoute() {
   const [ready, setReady] = useState(false);
   const [demo, setDemo] = useState<{ api: TeamApi; username: string }>();
+  const [entry] = useState(getBootEntry);
+  const bindingAttempt =
+    entry.kind === "binding" ? (entry.attempt ?? null) : undefined;
 
   useEffect(() => {
     setReady(true);
     if (
       import.meta.env.DEV &&
+      entry.kind !== "binding" &&
       typeof window !== "undefined" &&
       new URLSearchParams(window.location.search).get("demo") === "1"
     ) {
@@ -24,12 +28,7 @@ export default function TeamConsoleRoute() {
         setDemo(mod.createDemoWorkspace());
       });
     }
-  }, []);
-
-  const entry = useMemo(() => {
-    if (!ready) return { kind: "account" as const, invalidLink: false };
-    return getBootEntry();
-  }, [ready]);
+  }, [entry.kind]);
 
   const unavailable: "https" | "browser" | undefined = !ready
     ? undefined
@@ -46,14 +45,14 @@ export default function TeamConsoleRoute() {
         : undefined;
 
   const client = useMemo(() => {
-    if (!ready || unavailable || typeof window === "undefined") return undefined;
+    if (!ready || unavailable || bindingAttempt === null) return undefined;
     return new AccountClient(
       window.location.origin,
       new PasswordWorkerLogin(
         passwordWorkerFactory(workerUrl, window.location.origin),
       ),
     );
-  }, [ready, unavailable]);
+  }, [ready, unavailable, bindingAttempt]);
 
   const origin =
     typeof window !== "undefined"
@@ -66,6 +65,7 @@ export default function TeamConsoleRoute() {
       origin={origin}
       shared={sharedBrowser}
       initialTarget={entry.kind === "account" ? entry.target : undefined}
+      bindingAttempt={bindingAttempt}
       invalidLink={entry.invalidLink}
       unavailable={demo ? undefined : unavailable}
       demoWorkspace={demo}

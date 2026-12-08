@@ -4,9 +4,8 @@ import { consoleEntry, type ConsoleEntry } from "./protocol/entry";
 let cachedEntry: ConsoleEntry | undefined;
 
 /**
- * Consume `#setup-token` or `#organization=...&invitation=...` once at browser
- * boot, scrubbing the fragment immediately from the location bar while holding
- * the parsed capability in memory only.
+ * Consume setup, invitation and team binding fragments once at browser boot.
+ * Scrub the URL immediately and retain the parsed entry only in this tab's memory.
  */
 export function getBootEntry(): ConsoleEntry {
   if (typeof window === "undefined") {

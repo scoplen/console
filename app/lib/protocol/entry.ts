@@ -1,15 +1,25 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { takeSetupFragment } from "./operator";
 import { takeJoinFragment, type JoinTarget } from "./invitation";
+import { hostedTeamBindingConsolePath } from "./generated/api";
+import { takeTeamBindingFragment } from "./team-binding";
 
 export type ConsoleEntry =
   | { kind: "operator"; setupToken?: string; invalidLink: boolean }
+  | { kind: "binding"; attempt?: string; invalidLink: boolean }
   | { kind: "account"; target?: JoinTarget; invalidLink: boolean };
 
 export function consoleEntry(
   url: URL,
   replace: (path: string) => void,
 ): ConsoleEntry {
+  if (url.pathname === hostedTeamBindingConsolePath) {
+    try {
+      return { kind: "binding", attempt: takeTeamBindingFragment(url, replace), invalidLink: false };
+    } catch {
+      return { kind: "binding", invalidLink: true };
+    }
+  }
   if (url.pathname === "/setup" || url.pathname === "/operator") {
     try {
       return {
