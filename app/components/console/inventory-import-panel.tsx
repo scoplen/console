@@ -2,10 +2,10 @@
 import { FileUp } from "lucide-react";
 import { useEffect, useId, useRef, useState, type RefObject } from "react";
 import { Segmented } from "~/components/scoplen/segmented";
-import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
+import { Alert, AlertDescription } from "~/components/ui/alert";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "~/components/ui/card";
+import { Card, CardContent, CardHeader } from "~/components/ui/card";
 import { useLocale } from "~/lib/locale";
 import { requestFeedback } from "~/lib/protocol/feedback";
 import type {
@@ -61,7 +61,7 @@ export function InventoryImportPreview({
 function ImportFields({ fields: row }: { fields: InventoryImportFields }) {
   const { t } = useLocale();
   return (
-    <dl className="select-text m-0 grid grid-cols-2 gap-x-4 gap-y-2 text-xs sm:grid-cols-5">
+    <dl className="select-text m-0 grid grid-cols-1 gap-x-4 gap-y-2 text-xs wrap-anywhere @sm:grid-cols-2 @3xl:grid-cols-5 [&_dd]:whitespace-break-spaces">
       <div>
         <dt className="text-muted-foreground">{t("Host name", "主机名称")}</dt>
         <dd className="m-0 font-medium text-foreground">{row.name}</dd>
@@ -121,7 +121,7 @@ function OpenSshDiagnostic({
     username: t("Username", "用户名"),
   };
   return (
-    <p className="select-text m-0 text-xs text-attention">
+    <p className="select-text m-0 text-xs text-foreground">
       {messages[diagnostic.kind]}{" "}
       {diagnostic.line !== undefined
         ? t(`Line ${diagnostic.line}.`, `第 ${diagnostic.line} 行。`)
@@ -169,11 +169,12 @@ export function InventoryOpenSshPreview({
               key={ordinal}
               className="rounded-lg border-(length:--scoplen-border-width) border-border bg-inset/35 p-4"
             >
-              <div className="mb-2 flex items-center justify-between gap-2">
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                 <span className="font-mono text-xs font-medium text-foreground">
                   {t(`Candidate ${ordinal}`, `候选项 ${ordinal}`)}
                 </span>
                 <Badge
+                  className="text-foreground"
                   variant={
                     candidate.status === "ready" ? "primary" : "destructive"
                   }
@@ -257,7 +258,7 @@ function ImportFailure({
       ),
     };
     return (
-      <Alert variant="destructive" role="alert">
+      <Alert variant="destructive" role="alert" className="text-foreground">
         <AlertDescription className="select-text">
           {messages[failure.kind]}{" "}
           {failure.line !== undefined
@@ -319,7 +320,7 @@ function ImportFailure({
       login_name: t("Login name", "登录配置名称"),
     };
     return (
-      <Alert variant="destructive" role="alert">
+      <Alert variant="destructive" role="alert" className="text-foreground">
         <AlertDescription className="select-text">
           {messages[failure.kind]}{" "}
           {failure.record !== undefined
@@ -340,7 +341,7 @@ function ImportFailure({
     failure instanceof RequestFailure &&
     [401, 403, 404].includes(failure.status);
   return (
-    <Alert variant="destructive" role="alert">
+    <Alert variant="destructive" role="alert" className="text-foreground">
       <AlertDescription className="select-text">
         {uncertain
           ? authority
@@ -392,6 +393,8 @@ export function InventoryImportContent({
 }) {
   const { t } = useLocale();
   const fileInput = useRef<HTMLInputElement>(null);
+  const result = useRef<HTMLDivElement>(null);
+  const focusResult = useRef(false);
   const fileHelpId = useId();
   const working = ["parsing", "importing", "confirming"].includes(state.phase);
   const blocked = disabled || working;
@@ -400,8 +403,14 @@ export function InventoryImportContent({
   const count = state.preview?.rows.length ?? state.selected?.length ?? 0;
   const uncertain = state.phase === "uncertain" || state.phase === "confirming";
 
+  useEffect(() => {
+    if (blocked || !focusResult.current) return;
+    focusResult.current = false;
+    result.current?.focus();
+  });
+
   return (
-    <div aria-busy={working} className="flex flex-col gap-4">
+    <div aria-busy={working} className="@container flex min-w-0 flex-col gap-4 wrap-anywhere">
       <p className="select-text m-0 text-sm text-muted-foreground">
         {t(
           "Create a new Direct Host and default Login for every row, including duplicate names or endpoints. This does not overwrite assets or connect to any Host. Team inventory is readable by this deployment.",
@@ -411,9 +420,9 @@ export function InventoryImportContent({
 
       {state.phase === "complete" ? (
         <Alert variant="info" role="status">
-          <AlertDescription className="select-text">
+          <div ref={result} tabIndex={-1} className="select-text">
             {t(
-              `Import confirmed for ${state.imported} hosts.`,
+              state.imported === 1 ? "Import confirmed for 1 host." : `Import confirmed for ${state.imported} hosts.`,
               `已确认导入 ${state.imported} 台主机。`,
             )}{" "}
             {refreshFailed
@@ -425,14 +434,17 @@ export function InventoryImportContent({
                   "The current Hosts view has been refreshed.",
                   "当前主机列表已刷新。",
                 )}
-          </AlertDescription>
+          </div>
         </Alert>
       ) : pending && uncertain ? (
         <Alert
           variant="destructive"
+          className="text-foreground"
           aria-label={t("Original import retained", "原导入操作已保留")}
         >
-          <AlertTitle>{t("Import outcome unknown", "导入结果未知")}</AlertTitle>
+          <h3 className="m-0 text-sm font-semibold">
+            {t("Import outcome unknown", "导入结果未知")}
+          </h3>
           <AlertDescription className="select-text flex flex-col gap-2">
             <p className="m-0">
               {t(
@@ -460,6 +472,7 @@ export function InventoryImportContent({
         <div className="flex flex-col gap-4">
           <div className="max-w-md">
             <Segmented<InventoryImportSource>
+              className="min-w-0 [&>div]:flex-col @min-[16rem]:[&>div]:flex-row"
               legend={t("Import source", "导入来源")}
               value={source}
               disabled={blocked}
@@ -500,7 +513,10 @@ export function InventoryImportContent({
               onChange={(event) => {
                 const file = event.currentTarget.files?.[0];
                 event.currentTarget.value = "";
-                if (file) onFile(file);
+                if (file) {
+                  focusResult.current = true;
+                  onFile(file);
+                }
               }}
             />
             <span
@@ -540,9 +556,20 @@ export function InventoryImportContent({
       ) : null}
 
       {state.failure !== undefined ? (
-        <ImportFailure failure={state.failure} uncertain={Boolean(pending)} />
+        <div ref={result} tabIndex={-1}>
+          <ImportFailure failure={state.failure} uncertain={Boolean(pending)} />
+        </div>
       ) : null}
 
+      {state.phase === "preview" && state.failure === undefined ? (
+        <div ref={result} tabIndex={-1}>
+          <h3 className="ui-display m-0 text-sm">
+            {source === "openssh"
+              ? t("Review OpenSSH candidates", "检查 OpenSSH 候选项")
+              : t("Review CSV rows", "检查 CSV 记录")}
+          </h3>
+        </div>
+      ) : null}
       {state.preview ? <InventoryImportPreview body={state.preview} /> : null}
       {state.candidates ? (
         <InventoryOpenSshPreview
@@ -557,21 +584,33 @@ export function InventoryImportContent({
           <Button
             variant="primary"
             disabled={blocked || count === 0}
-            onClick={onSubmit}
+            onClick={() => {
+              focusResult.current = true;
+              onSubmit();
+            }}
           >
-            {t(`Import ${count} hosts`, `导入 ${count} 台主机`)}
+            {t(count === 1 ? "Import 1 host" : `Import ${count} hosts`, `导入 ${count} 台主机`)}
           </Button>
         ) : null}
         {pending && uncertain ? (
           <Button
             variant="primary"
+            className="h-auto min-h-9 max-w-full whitespace-normal"
             disabled={blocked || now >= pending.deadline}
-            onClick={onConfirm}
+            onClick={() => {
+              focusResult.current = true;
+              onConfirm();
+            }}
           >
             {t("Confirm original import", "确认原导入操作")}
           </Button>
         ) : null}
-        <Button variant="secondary" disabled={blocked} onClick={onClose}>
+        <Button
+          variant="secondary"
+          className="h-auto min-h-9 max-w-full whitespace-normal"
+          disabled={blocked}
+          onClick={onClose}
+        >
           {pending
             ? t("Discard and review inventory", "丢弃并查看资产")
             : t("Back to Hosts", "返回主机列表")}
@@ -641,7 +680,7 @@ export function InventoryImportPanel({
 
   useEffect(() => {
     heading.current?.focus();
-  }, [state.phase]);
+  }, [teamApi, organization, account]);
 
   function update(action: (actions: InventoryImportWorkflow) => void) {
     const actions = workflow.current;
@@ -689,12 +728,10 @@ export function InventoryImportPanel({
 
   return (
     <Card className="scoplen-rise">
-      <CardHeader>
-        <CardTitle>
-          <span ref={heading} tabIndex={-1} className="outline-none">
-            {t("Import Hosts", "导入主机")}
-          </span>
-        </CardTitle>
+      <CardHeader className="flex flex-wrap items-center justify-between gap-2">
+        <h2 ref={heading} tabIndex={-1} className="ui-display m-0 text-base leading-snug">
+          {t("Import Hosts", "导入主机")}
+        </h2>
         <Badge variant="outline">CSV · OpenSSH WASM</Badge>
       </CardHeader>
       <CardContent>

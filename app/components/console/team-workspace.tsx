@@ -1256,7 +1256,7 @@ export function TeamWorkspace({
                 </Alert>
               ) : (
                 <InventoryImportPanel
-                  key={`${team.id}:${profile.id}`}
+                  key={`${team.id}:${profile.id}:${api.transport.sessionGeneration}`}
                   teamApi={api}
                   organization={team.id}
                   account={profile.id}

@@ -97,6 +97,26 @@ checkpoint. A failed request provides no integrity result.
 The local development preview uses sample events and illustrative checkpoint
 results. It cannot verify a deployment's signatures.
 
+### Import Hosts
+
+In **Hosts**, choose **Import Hosts**. Use a UTF-8 file up to 1 MiB with up
+to 100 records or literal OpenSSH candidates. Review the preview before
+submitting. Each imported row creates a new Direct Host and a default Login.
+Existing names and endpoints can appear again. The import opens no SSH
+connections.
+
+For CSV, use the exact header `name,address,port,username,login_name`. A blank
+port uses 22. Leave `login_name` blank to omit the Login name. For OpenSSH,
+choose a self-contained configuration with explicit Host names and Users.
+Review the diagnostics and select the Ready entries to import. No entries
+start selected. Local identity, proxy, command and trust settings stay out of
+the import.
+
+If the result is unknown, keep the tab open and choose **Confirm original
+import** within 24 hours. This reuses the reviewed rows and operation key.
+After discarding a confirmation, refresh and inspect inventory before
+preparing another import.
+
 ### Connect EvenRel
 
 In **Team settings**, open **Connect EvenRel** and save the exact HTTPS issuer
