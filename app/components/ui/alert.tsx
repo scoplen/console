@@ -10,7 +10,7 @@ const alertVariants = cva(
       variant: {
         default: "border-border bg-raised text-foreground shadow-(--scoplen-shadow-card)",
         info: "border-primary/35 bg-primary/8 text-foreground",
-        destructive: "border-attention/45 bg-attention/10 text-attention",
+        destructive: "border-attention/45 bg-attention/10 text-foreground",
       },
     },
     defaultVariants: {
@@ -39,7 +39,7 @@ export function AlertTitle({
   ...props
 }: HTMLAttributes<HTMLHeadingElement>) {
   return (
-    <h4
+    <h2
       data-slot="alert-title"
       className={cn("m-0 text-sm font-semibold leading-snug", className)}
       {...props}

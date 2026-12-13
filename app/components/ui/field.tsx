@@ -1,5 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
-import { useId, type HTMLAttributes, type ReactNode } from "react";
+import {
+  cloneElement,
+  isValidElement,
+  useId,
+  type HTMLAttributes,
+  type ReactNode,
+} from "react";
 import { cn } from "~/lib/utils";
 
 export function FieldGroup({
@@ -57,7 +63,15 @@ export function FormField({
   children: ReactNode;
 }) {
   const generated = useId();
-  const id = htmlFor ?? generated;
+  const control = isValidElement<HTMLAttributes<HTMLElement>>(children)
+    ? children
+    : null;
+  const id = htmlFor ?? control?.props.id ?? generated;
+  const description = [
+    control?.props["aria-describedby"],
+    error && `${generated}-error`,
+    hint && `${generated}-hint`,
+  ].filter(Boolean).join(" ");
   return (
     <div
       data-slot="field"
@@ -67,14 +81,20 @@ export function FormField({
       <label htmlFor={id} className="text-sm font-medium text-foreground">
         {label}
       </label>
-      {children}
+      {control
+        ? cloneElement(control, {
+            id,
+            "aria-describedby": description || undefined,
+            "aria-invalid": error ? true : control.props["aria-invalid"],
+          })
+        : children}
       {error ? (
-        <p role="alert" className="m-0 text-xs text-attention">
+        <p id={`${generated}-error`} role="alert" className="m-0 text-xs text-attention">
           {error}
         </p>
       ) : null}
       {hint ? (
-        <p className="m-0 text-xs leading-relaxed text-muted-foreground">
+        <p id={`${generated}-hint`} className="m-0 text-xs leading-relaxed text-muted-foreground">
           {hint}
         </p>
       ) : null}

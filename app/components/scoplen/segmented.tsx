@@ -29,14 +29,18 @@ export function Segmented<T extends string>({
   return (
     <fieldset
       disabled={disabled}
-      className={cn("m-0 flex flex-col gap-1.5 border-0 p-0", className)}
+      className={cn(
+        "m-0 flex flex-col gap-1.5 border-0 p-0",
+        options.length > 3 && "@container min-w-0",
+        className,
+      )}
     >
       <legend className="mb-1.5 p-0 text-sm font-medium text-foreground">
         {legend}
       </legend>
       <div
         className={cn(
-          options.length > 3 ? "grid grid-cols-2 sm:flex" : "inline-flex",
+          options.length > 3 ? "grid grid-cols-2 @min-[19rem]:flex" : "inline-flex",
           "w-full rounded-md border-(length:--scoplen-border-width) border-border-strong bg-inset p-0.5",
         )}
       >

@@ -32,11 +32,12 @@ export function CardHeader({
 }
 
 export function CardTitle({
+  as: Heading = "h3",
   className,
   ...props
-}: HTMLAttributes<HTMLHeadingElement>) {
+}: HTMLAttributes<HTMLHeadingElement> & { as?: "h2" | "h3" }) {
   return (
-    <h3
+    <Heading
       data-slot="card-title"
       className={cn("ui-display m-0 text-base leading-snug", className)}
       {...props}

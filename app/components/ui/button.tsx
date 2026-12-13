@@ -76,7 +76,7 @@ export function Button({
       <span
         className={cn(
           "inline-flex items-center justify-center gap-2",
-          busy && "invisible",
+          busy && "opacity-0",
         )}
       >
         {children}

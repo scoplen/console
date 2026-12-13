@@ -6,6 +6,7 @@ import { Mark } from "~/components/scoplen/mark";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { useLocale } from "~/lib/locale";
+import { cn } from "~/lib/utils";
 
 export interface ConsoleHeaderProps {
   /** Role badge shown beside the Scoplen tab brand ("Team console" or "Operator console"). */
@@ -48,7 +49,13 @@ export function ConsoleHeader({
         <div className="flex min-w-0 items-center gap-2">
           <div className="flex h-8 shrink-0 items-center gap-2 rounded-md border-(length:--scoplen-border-width) border-border bg-raised px-3 shadow-(--scoplen-shadow-control)">
             <Mark size="1.125rem" className="text-primary" />
-            <span lang="en" className="font-serif text-sm font-medium text-foreground">
+            <span
+              lang="en"
+              className={cn(
+                "font-serif text-sm font-medium text-foreground",
+                sessionControls && "max-[380px]:sr-only",
+              )}
+            >
               Scoplen
             </span>
           </div>

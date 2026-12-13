@@ -32,6 +32,7 @@ export function ModalDialog({
   footer,
 }: ModalDialogProps) {
   const ref = useRef<HTMLDialogElement>(null);
+  const content = useRef<HTMLDivElement>(null);
   const titleId = useId();
   const descId = useId();
 
@@ -42,6 +43,7 @@ export function ModalDialog({
       if (!dialog.open) {
         if (typeof dialog.showModal === "function") dialog.showModal();
         else dialog.setAttribute("open", "");
+        if (content.current) content.current.scrollTop = 0;
       }
     } else if (dialog.open) {
       if (typeof dialog.close === "function") dialog.close();
@@ -64,7 +66,13 @@ export function ModalDialog({
         if (event.target === ref.current) onOpenChange(false);
       }}
     >
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div
+        ref={content}
+        role="region"
+        aria-labelledby={titleId}
+        tabIndex={0}
+        className="min-h-0 flex-1 overflow-y-auto focus-visible:-outline-offset-3"
+      >
         <div className="flex items-start gap-3.5 px-6 pt-5">
           {mark ? (
             <span aria-hidden="true" className="-mt-0.5 shrink-0 text-primary">
@@ -172,7 +180,7 @@ export function ConfirmDialog({
  */
 export function useConfirmation() {
   const { t } = useLocale();
-  const [message, setMessage] = useState("");
+  const [prompt, setPrompt] = useState<{ text: string; action: string }>();
   const resolveRef = useRef<((value: boolean) => void) | undefined>(undefined);
 
   useEffect(() => () => resolveRef.current?.(false), []);
@@ -180,28 +188,28 @@ export function useConfirmation() {
   function close(value: boolean) {
     resolveRef.current?.(value);
     resolveRef.current = undefined;
-    setMessage("");
+    setPrompt(undefined);
   }
 
-  const confirm = (text: string) =>
+  const confirm = (text: string, action = t("Continue", "继续")) =>
     new Promise<boolean>((accept) => {
       resolveRef.current?.(false);
       resolveRef.current = accept;
-      setMessage(text);
+      setPrompt({ text, action });
     });
 
   return {
     confirm,
     dialog: (
       <ConfirmDialog
-        open={Boolean(message)}
+        open={Boolean(prompt)}
         onOpenChange={(open) => {
           if (!open) close(false);
         }}
         title={t("Review this action", "确认此操作")}
-        body={<p className="m-0">{message}</p>}
+        body={<p className="m-0 wrap-anywhere whitespace-break-spaces">{prompt?.text}</p>}
         cancelLabel={t("Cancel", "取消")}
-        confirmLabel={t("Continue", "继续")}
+        confirmLabel={prompt?.action ?? ""}
         destructive
         onConfirm={() => close(true)}
       />
