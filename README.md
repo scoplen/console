@@ -66,6 +66,28 @@ proof and never run automatically. **Lock this tab** removes local access
 immediately, even while sign out is pending. It does not confirm server
 revocation. Use it if the retry window expires.
 
+### Connect EvenRel
+
+In **Team settings**, open **Connect EvenRel** and save the exact HTTPS issuer
+URL, including its tenant path and any trailing slash. Use **Application
+registration details** to register a private, confidential application for
+human sign-in in the intended EvenRel Space. The deployment operator must
+trust that issuer before testing.
+
+Under **Test sign-in**, enter the client ID and secret. Choose **Start
+sign-in test**, follow the sign-in link in a new tab, then return to the
+original team tab and choose **Check test result**. A verified test leaves
+team access unchanged. If the start response was lost, wait up to five
+minutes for the attempt to expire before starting another.
+
+To install the connection, an Owner who signed in with their Scoplen password
+within the last five minutes chooses **Read connection status** under
+**Organization connection**. Enter the client ID, secret and exact
+case-sensitive `spc_` identifier. Choose **Start candidate verification**,
+complete the new sign-in and return to **Check verification**. Review the
+issuer, client ID and Space before choosing **Activate connection** or
+**Replace connection**. Use **Abandon candidate** to stop before installation.
+
 ### Linked devices and SSH certificate governance
 
 In **Team settings**, select **Check current link** for your own linked membership.
@@ -85,10 +107,18 @@ selected device within its original validity period. A failed check, a changed
 binding or refreshing the device list clears the result. Checking the link cannot
 extend a proof or grant SSH access.
 
+An Owner can open **Connect EvenRel → SSH certificate governance** and select
+**Read governance status**. Review the active connection and use a dedicated
+application API key restricted to its EvenRel Space. Replacing or suspending the
+connection keeps the requirement in force until an Owner reviews the new connection
+and key or explicitly removes the requirement. A governed certificate cannot be
+issued or recovered during an EvenRel outage. Denial, connection suspension
+or unlinking alone leaves native membership, issued certificates and the KRL
+unchanged. Use **Members** to suspend or remove a team member. After a lost
+response, read the status again before making another change.
 
-The in-tree Server Console currently has the D-174 Device sign-in proof and D-175
-certificate-governance controls. Their adoption in this frontend remains part of the
-migration.
+The standalone controls use the Server's D-174 and D-175 APIs. Packaged Server
+delivery and end-to-end acceptance of the standalone build are tracked separately.
 [Acceptance and migration status](https://github.com/plystra/scoplen-docs/blob/main/17-implementation-roadmap.md#gate-v11-web-console)
 
 ## Development & Commands

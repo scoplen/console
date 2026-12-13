@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
+import { AuthConnectionPanel } from "~/components/console/auth-connection-panel";
+import { IssuerDraftPanel } from "~/components/console/issuer-draft-panel";
 import { MemberLinkPanel } from "~/components/console/member-link-panel";
 import {
   RequestFailure,
@@ -306,4 +308,130 @@ it("a named member review offers no device proof actions", async () => {
     .toMatch(/membership remain active.*receipt recovery.*does not revoke issued certificates/);
   expect(screen.queryByText("Device sign-in")).toBeNull();
   expect(request).toHaveBeenCalledTimes(1);
+});
+
+it("tests sign-in in the original team without activating a connection", async () => {
+  const { props, request } = fixture();
+  const login = {
+    id: attempt,
+    organization_id: organization,
+    draft_generation: draft.id,
+    status: "pending",
+    expires_at: new Date(Date.now() + 120_000).toISOString(),
+  };
+  request
+    .mockResolvedValueOnce(result(draft, draft.etag))
+    .mockResolvedValueOnce(result({ ...login, authorization_url: target.issuer + "authorize" }))
+    .mockResolvedValueOnce(result({ ...login, status: "verified" }));
+  render(<IssuerDraftPanel {...props} teamName="Engineering" />);
+  const field = await screen.findByLabelText("Client secret") as HTMLInputElement;
+  expect(field.type).toBe("password");
+  fireEvent.change(field, { target: { value: "test-only" } });
+  fireEvent.change(screen.getByLabelText("Client ID"), { target: { value: target.client_id } });
+  fireEvent.click(screen.getByText("Start sign-in test"));
+  const link = await screen.findByRole("link", { name: "Open Auth sign-in in a new tab" });
+  expect(field.value).toBe("");
+  expect(link.getAttribute("rel")).toBe("noopener noreferrer");
+  expect(link.getAttribute("referrerpolicy")).toBe("no-referrer");
+  fireEvent.click(screen.getByText("Check test result"));
+  await screen.findByText(/Sign-in verified. This test leaves team access/);
+  expect(screen.queryByRole("link")).toBeNull();
+  const path = `/api/v1/orgs/${organization}/auth-connection-draft`;
+  expect(request.mock.calls.map(([method, path]) => [method, path])).toEqual([
+    ["GET", path],
+    ["POST", path + "/test-login"],
+    ["GET", path + "/test-login/" + attempt],
+  ]);
+  expect(request.mock.calls[1]![2]?.etag).toBe(draft.etag);
+});
+
+it("validates the case-sensitive Space ID and waits for explicit Owner activation", async () => {
+  const { props, request } = fixture();
+  const settings = { ...target, space_id: "spc_Space-1" };
+  const candidate = {
+    ...settings,
+    id: attempt,
+    organization_id: organization,
+    draft_generation: draft.id,
+    expected_revision: null,
+    status: "pending",
+    expires_at: new Date(Date.now() + 120_000).toISOString(),
+  };
+  const installed = {
+    ...version(connection),
+    created_at: now,
+    updated_at: now,
+    data: { ...settings, organization_id: organization, status: "active" },
+  };
+  request
+    .mockRejectedValueOnce(new RequestFailure("organization.not_found", 404))
+    .mockResolvedValueOnce(result({ ...candidate, authorization_url: target.issuer + "authorize" }))
+    .mockResolvedValueOnce(result({ ...candidate, status: "verified" }))
+    .mockResolvedValueOnce(result(installed, installed.etag));
+  render(<AuthConnectionPanel {...props} draft={draft} />);
+  fireEvent.click(screen.getByText("Read connection status"));
+  const field = await screen.findByLabelText("Auth Space ID") as HTMLInputElement;
+  const pattern = new RegExp(`^(?:${field.pattern})$`, "v");
+  for (const value of ["spc_", "SPC_abc", "spc_x/", "spc_有", "spc_" + "z".repeat(93)])
+    expect(pattern.test(value)).toBe(false);
+  for (const value of [settings.space_id, "spc_" + "A".repeat(92)])
+    expect(pattern.test(value)).toBe(true);
+  const secret = screen.getByLabelText("Client secret") as HTMLInputElement;
+  fireEvent.change(secret, { target: { value: "test-only" } });
+  fireEvent.change(screen.getByLabelText("Client ID"), { target: { value: target.client_id } });
+  fireEvent.change(field, { target: { value: settings.space_id } });
+  fireEvent.click(screen.getByText("Start candidate verification"));
+  const link = await screen.findByRole("link", { name: "Open Auth sign-in in a new tab" });
+  expect(secret.value).toBe("");
+  expect(link.getAttribute("referrerpolicy")).toBe("no-referrer");
+  expect(screen.queryByText("Activate connection")).toBeNull();
+  fireEvent.click(screen.getByText("Check verification"));
+  const activate = await screen.findByText("Activate connection");
+  expect(request).toHaveBeenCalledTimes(3);
+  expect(request.mock.calls[1]![2]?.body).toMatchObject({ space_id: settings.space_id });
+  fireEvent.click(activate);
+  await screen.findByText("The original activation is confirmed.");
+  expect(request.mock.calls[3]![1]).toContain(`/activations/${attempt}/confirm`);
+});
+
+it("clears candidate credentials when a new draft replaces the reviewed issuer", async () => {
+  const { props, request } = fixture();
+  request.mockRejectedValueOnce(new RequestFailure("organization.not_found", 404));
+  const view = render(<AuthConnectionPanel {...props} draft={draft} />);
+  fireEvent.click(screen.getByText("Read connection status"));
+  fireEvent.change(await screen.findByLabelText("Client secret"), { target: { value: "test-only" } });
+  const replacement = { ...draft, ...version(id(9)), data: { ...draft.data, issuer: "https://new.example/" } };
+  view.rerender(<AuthConnectionPanel {...props} draft={replacement} />);
+  expect((screen.getByLabelText("Client secret") as HTMLInputElement).value).toBe("");
+  expect(request).toHaveBeenCalledOnce();
+});
+
+it("clears a submitted key and requires another review after an uncertain change", async () => {
+  const { props, request } = fixture();
+  const resource = {
+    ...version(connection),
+    created_at: now,
+    updated_at: now,
+    data: { ...target, organization_id: organization, status: "active" },
+  };
+  request
+    .mockResolvedValueOnce(result(resource, resource.etag))
+    .mockRejectedValueOnce(new RequestFailure("organization.not_found", 404))
+    .mockRejectedValueOnce(new RequestFailure("response_lost", 0, true));
+  render(<AuthConnectionPanel {...props} />);
+  fireEvent.click(screen.getByText("Read governance status"));
+  fireEvent.click(await screen.findByText("Review requirement"));
+  expect(screen.getByText(/When EvenRel is required/).textContent)
+    .toMatch(/denial blocks.*receipt recovery.*membership active.*no certificates.*KRL.*RevokedKeys.*direct.*Gateway/);
+  const field = screen.getByLabelText(
+    "Dedicated EvenRel API key",
+  ) as HTMLInputElement;
+  expect(field.type).toBe("password");
+  fireEvent.change(field, { target: { value: "ply_sk_fixture.disposable" } });
+  fireEvent.click(screen.getByText("Require EvenRel"));
+  await screen.findByText(/Read governance status again/);
+  expect(field.value).toBe("");
+  expect(screen.queryByText("Review requirement")).toBeNull();
+  expect(document.querySelector('input[name="api_key"]')).toBeNull();
+  expect(request).toHaveBeenCalledTimes(3);
 });

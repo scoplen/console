@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: Apache-2.0
-import { ExternalLink } from "lucide-react";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { Alert, AlertDescription } from "~/components/ui/alert";
 import { Badge } from "~/components/ui/badge";
@@ -11,13 +10,18 @@ import { AuthConnectionActions } from "~/lib/protocol/auth-connection";
 import { requestFeedback } from "~/lib/protocol/feedback";
 import type { AuthConnectionDraftResource } from "~/lib/protocol/generated/api";
 import { RequestFailure, type TeamApi } from "~/lib/protocol/team";
+import { AuthGovernancePanel } from "./auth-governance-panel";
 import { ConnectionTarget } from "./member-link-panel";
+import { ProviderSignInLink } from "./provider-sign-in-link";
 
 export interface AuthConnectionHandle {
   hasLocalWork(): boolean;
 }
 
 type Action =
+  | "governance-read"
+  | "governance-enable"
+  | "governance-disable"
   | "read"
   | "start"
   | "status"
@@ -123,6 +127,23 @@ export function AuthConnectionPanel({
     error: unknown;
   }) {
     if (error instanceof RequestFailure) {
+      if (error.code === "invalid_governance_key")
+        return t(
+          "Enter the dedicated EvenRel application API key for this Space.",
+          "请输入此 Space 的 EvenRel 专用应用 API 密钥。",
+        );
+      if (action.startsWith("governance-")) {
+        if (error.code === "policy.denied")
+          return t(
+            "Check your Owner access. Changes require a Scoplen password sign-in within five minutes and enabling requires a key restricted to this Space.",
+            "请确认你仍是团队所有者。更改前须在五分钟内使用 Scoplen 密码登录，启用时需使用仅限此 Space 的密钥。",
+          );
+        if (error.changed || error.status === 412 || error.code === "governance_review_required")
+          return t(
+            "Read governance status again and review the current connection before making another change.",
+            "请重新查看治理状态，核对当前连接后再进行更改。",
+          );
+      }
       if (error.code === "invalid_connection_candidate")
         return t(
           "Check the Space ID. The client ID and secret must each fit in 512 UTF-8 bytes and contain no control characters.",
@@ -253,8 +274,8 @@ export function AuthConnectionPanel({
           <AlertDescription className="flex flex-col gap-3">
             <p className="m-0">
               {t(
-                "This pauses sign-in through the current connection. Any team action that requires this connection stays blocked until the requirement is resolved.",
-                "这会暂停通过当前连接登录。依赖此连接的团队操作会继续受限，直到该要求得到处理。",
+                "This pauses sign-in through this connection. Actions that require it, including governed certificate issuance and receipt recovery, stay blocked. Suspension leaves native memberships and issued certificates unchanged. To remove a member, open Members.",
+                "这会暂停通过此连接登录。依赖此连接的操作仍会受限，包括受治理的证书签发和回执恢复。暂停连接不影响本地成员资格和已签发的证书。如需移除成员，请打开“成员”。",
               )}
             </p>
             <div className="flex flex-wrap gap-2">
@@ -366,15 +387,9 @@ export function AuthConnectionPanel({
           </p>
           <div className="flex flex-wrap items-center gap-2">
             {candidate.url && !blocked ? (
-              <a
-                href={candidate.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="ui-control inline-flex h-8 items-center gap-1.5 rounded-md bg-raised px-3 text-xs font-medium text-foreground hover:bg-inset"
-              >
-                <ExternalLink aria-hidden="true" className="size-3.5" />
+              <ProviderSignInLink href={candidate.url}>
                 {t("Open Auth sign-in in a new tab", "在新标签页打开 Auth 登录")}
-              </a>
+              </ProviderSignInLink>
             ) : null}
             {candidate.attempt.status === "pending" ? (
               <Button
@@ -420,6 +435,29 @@ export function AuthConnectionPanel({
         </div>
       ) : null}
 
+      <AuthGovernancePanel
+        key={`${current?.id}:${actions?.governance?.revision}:${api.transport.sessionGeneration}`}
+        connection={current}
+        setting={actions?.governance}
+        disabled={blocked || Boolean(candidate || pending || waiting || suspension)}
+        onRead={() =>
+          void run("governance-read", async (workflow) => {
+            await workflow.readCurrent();
+            await workflow.readGovernance();
+          })
+        }
+        onEnable={(revision, key) =>
+          void run("governance-enable", (workflow) =>
+            workflow.enableGovernance(revision, key),
+          )
+        }
+        onDisable={(revision) =>
+          void run("governance-disable", (workflow) =>
+            workflow.disableGovernance(revision),
+          )
+        }
+      />
+
       {draft &&
       current !== undefined &&
       !candidate &&
@@ -427,6 +465,7 @@ export function AuthConnectionPanel({
       !waiting &&
       !suspension ? (
         <form
+          key={`${draft.id}:${current?.id ?? "none"}`}
           autoComplete="off"
           onSubmit={(event) => {
             event.preventDefault();
@@ -446,7 +485,7 @@ export function AuthConnectionPanel({
           <FieldGroup>
             <FormField label={t("Candidate issuer", "候选签发方")}>
               <output
-                className="select-text rounded-md border border-border bg-background px-3 py-2 font-mono text-xs text-foreground"
+                className="select-text rounded-md border border-border bg-background px-3 py-2 font-mono text-xs wrap-anywhere text-foreground"
                 dir="ltr"
               >
                 {draft.data.issuer}
@@ -477,14 +516,20 @@ export function AuthConnectionPanel({
                 />
               </FormField>
             </div>
-            <FormField label="Auth Space ID">
+            <FormField
+              label="Auth Space ID"
+              hint={t(
+                "Enter the exact ID from EvenRel. It starts with spc_ and is case-sensitive.",
+                "请输入 EvenRel 提供的完整 ID，以 spc_ 开头，区分大小写。",
+              )}
+            >
               <Input
                 name="space_id"
                 dir="ltr"
                 className="font-mono text-xs"
                 required
                 maxLength={96}
-                pattern="spc_[A-Za-z0-9_\\-]{1,92}"
+                pattern="spc_[A-Za-z0-9_\-]{1,92}"
                 disabled={blocked}
                 autoCapitalize="none"
                 spellCheck={false}
