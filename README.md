@@ -117,6 +117,22 @@ import** within 24 hours. This reuses the reviewed rows and operation key.
 After discarding a confirmation, refresh and inspect inventory before
 preparing another import.
 
+### Team Snippets
+
+Open **Snippets** in a team to review shared templates and edit their variable
+definitions. A Secret variable has no default. Switching to Secret removes the
+previous default. Execution and runtime values stay in the desktop app.
+
+Use Tab to reach the template in the detail view and the arrow keys to scroll
+long lines. In the editor, adding a variable, choice or tag moves focus to its
+new field. Open the Type selector with an arrow key and press Enter to select.
+Escape cancels an open selector or dismisses a confirmation dialog.
+
+If a create response is lost, **Confirm original creation** checks that exact
+operation in the same login session within 24 hours. Refreshing the list cannot
+confirm what happened. For a stale or uncertain edit or deletion, choose
+**Refresh and review** before deciding whether another change is needed.
+
 ### Connect EvenRel
 
 In **Team settings**, open **Connect EvenRel** and save the exact HTTPS issuer

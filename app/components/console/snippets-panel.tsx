@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 import { Plus, RefreshCw } from "lucide-react";
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { ChoiceSelect } from "~/components/scoplen/choice-select";
 import { useConfirmation } from "~/components/scoplen/dialog";
 import { EmptyState } from "~/components/scoplen/empty-state";
 import { HostEgg } from "~/components/scoplen/host-egg";
 import { Tag } from "~/components/scoplen/tag";
-import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
+import { Alert, AlertDescription } from "~/components/ui/alert";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "~/components/ui/card";
+import { Card, CardContent, CardHeader } from "~/components/ui/card";
 import { FieldGroup, FieldSet, FormField } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
 import { Textarea } from "~/components/ui/textarea";
@@ -65,10 +65,22 @@ export function SnippetEditor({
   const [tags, setTags] = useState(() => Object.keys(initial?.tags ?? {}));
   const [invalid, setInvalid] = useState(false);
   const first = useRef<HTMLInputElement>(null);
+  const focusOnOpen = useRef(true);
+  const form = useRef<HTMLFormElement>(null);
+  const focusField = useRef<string | null>(null);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    if (disabled || !focusOnOpen.current) return;
+    focusOnOpen.current = false;
     first.current?.focus();
-  }, []);
+  }, [disabled]);
+
+  useLayoutEffect(() => {
+    if (!focusField.current) return;
+    const target = form.current?.elements.namedItem(focusField.current);
+    focusField.current = null;
+    if (target instanceof HTMLElement) target.focus();
+  }, [variables, tags]);
 
   function variable(index: number, patch: Partial<VariableDraft>) {
     setVariables((current) =>
@@ -81,12 +93,13 @@ export function SnippetEditor({
   return (
     <Card className="scoplen-rise">
       <CardHeader>
-        <CardTitle>
+        <h2 className="ui-display m-0 text-base leading-snug">
           {initial ? t("Edit Snippet", "编辑片段") : t("New Snippet", "新建片段")}
-        </CardTitle>
+        </h2>
       </CardHeader>
       <CardContent>
         <form
+          ref={form}
           onSubmit={(event) => {
             event.preventDefault();
             setInvalid(false);
@@ -131,7 +144,7 @@ export function SnippetEditor({
             }
           }}
         >
-          <fieldset disabled={disabled} className="m-0 border-0 p-0">
+          <fieldset disabled={disabled} className="m-0 min-w-0 border-0 p-0">
             <FieldGroup>
               <FormField label={t("Name", "名称")}>
                 <Input
@@ -194,7 +207,7 @@ export function SnippetEditor({
                 {variables.map((item, index) => (
                   <FieldSet
                     key={index}
-                    className="rounded-md border-(length:--scoplen-border-width) border-border bg-raised p-4"
+                    className="min-w-0 rounded-md border-(length:--scoplen-border-width) border-border bg-raised p-4"
                   >
                     <legend className="px-1 font-mono text-xs font-medium text-primary">
                       {t("Variable", "变量")} {index + 1}
@@ -202,6 +215,7 @@ export function SnippetEditor({
                     <div className="grid gap-3 sm:grid-cols-2">
                       <FormField label={t("Variable name", "变量名称")}>
                         <Input
+                          name={`variable-${index}`}
                           value={item.key}
                           onChange={(event) =>
                             variable(index, { key: event.target.value })
@@ -242,9 +256,10 @@ export function SnippetEditor({
                           >
                             <FormField
                               label={`${t("Choice", "选项")} ${position + 1}`}
-                              className="flex-1"
+                              className="min-w-0 flex-1"
                             >
                               <Textarea
+                                name={`choice-${index}-${position}`}
                                 rows={1}
                                 value={choice}
                                 onChange={(event) =>
@@ -262,13 +277,14 @@ export function SnippetEditor({
                               variant="ghost"
                               size="sm"
                               aria-label={`${t("Remove choice", "移除选项")} ${position + 1}`}
-                              onClick={() =>
+                              onClick={() => {
+                                focusField.current = `add-choice-${index}`;
                                 variable(index, {
                                   choices: item.choices.filter(
                                     (_, at) => at !== position,
                                   ),
-                                })
-                              }
+                                });
+                              }}
                             >
                               {t("Remove", "移除")}
                             </Button>
@@ -278,12 +294,14 @@ export function SnippetEditor({
                           <Button
                             variant="secondary"
                             size="sm"
+                            name={`add-choice-${index}`}
                             disabled={item.choices.length >= 4096}
-                            onClick={() =>
+                            onClick={() => {
+                              focusField.current = `choice-${index}-${item.choices.length}`;
                               variable(index, {
                                 choices: [...item.choices, ""],
-                              })
-                            }
+                              });
+                            }}
                           >
                             {t("Add choice", "添加选项")}
                           </Button>
@@ -341,11 +359,12 @@ export function SnippetEditor({
                       <Button
                         variant="ghost"
                         size="sm"
-                        onClick={() =>
+                        onClick={() => {
+                          focusField.current = "add-variable";
                           setVariables((current) =>
                             current.filter((_, at) => at !== index),
-                          )
-                        }
+                          );
+                        }}
                       >
                         {t("Remove variable", "移除变量")}
                       </Button>
@@ -357,8 +376,10 @@ export function SnippetEditor({
                   <Button
                     variant="secondary"
                     size="sm"
+                    name="add-variable"
                     disabled={variables.length >= 4096}
-                    onClick={() =>
+                    onClick={() => {
+                      focusField.current = `variable-${variables.length}`;
                       setVariables((current) => [
                         ...current,
                         {
@@ -368,8 +389,8 @@ export function SnippetEditor({
                           hasDefault: false,
                           fallback: "",
                         },
-                      ])
-                    }
+                      ]);
+                    }}
                   >
                     {t("Add variable", "添加变量")}
                   </Button>
@@ -385,9 +406,10 @@ export function SnippetEditor({
                   <div className="flex items-end gap-2" key={index}>
                     <FormField
                       label={`${t("Tag", "标签")} ${index + 1}`}
-                      className="flex-1"
+                      className="min-w-0 flex-1"
                     >
                       <Input
+                        name={`tag-${index}`}
                         value={tag}
                         onChange={(event) =>
                           setTags((current) =>
@@ -402,11 +424,12 @@ export function SnippetEditor({
                       variant="ghost"
                       size="sm"
                       aria-label={`${t("Remove tag", "移除标签")} ${index + 1}`}
-                      onClick={() =>
+                      onClick={() => {
+                        focusField.current = "add-tag";
                         setTags((current) =>
                           current.filter((_, at) => at !== index),
-                        )
-                      }
+                        );
+                      }}
                     >
                       {t("Remove", "移除")}
                     </Button>
@@ -416,8 +439,12 @@ export function SnippetEditor({
                   <Button
                     variant="secondary"
                     size="sm"
+                    name="add-tag"
                     disabled={tags.length >= 4096}
-                    onClick={() => setTags((current) => [...current, ""])}
+                    onClick={() => {
+                      focusField.current = `tag-${tags.length}`;
+                      setTags((current) => [...current, ""]);
+                    }}
                   >
                     {t("Add tag", "添加标签")}
                   </Button>
@@ -460,8 +487,10 @@ export function SnippetEditor({
 
 export function SnippetDefinition({
   fields,
+  heading,
 }: {
   fields: InventorySnippetFields;
+  heading?: RefObject<HTMLHeadingElement | null>;
 }) {
   const { t } = useLocale();
   const kinds = {
@@ -471,11 +500,16 @@ export function SnippetDefinition({
     4: t("Secret", "秘密"),
   };
   return (
-    <section className="flex flex-col gap-3">
-      <h3 className="ui-display m-0 text-base">
+    <section className="flex min-w-0 flex-col gap-3 wrap-anywhere">
+      <h2 ref={heading} tabIndex={-1} className="ui-display m-0 text-base">
         {fields.name || t("Unnamed Snippet", "未命名片段")}
-      </h3>
-      <pre className="select-text m-0 overflow-x-auto rounded-md border border-border bg-inset/55 p-3 font-mono text-xs leading-relaxed text-foreground">
+      </h2>
+      <pre
+        role="region"
+        aria-label={t("Template", "模板")}
+        tabIndex={0}
+        className="select-text m-0 overflow-x-auto rounded-md border border-border bg-inset/55 p-3 font-mono text-xs leading-relaxed text-foreground"
+      >
         {fields.template}
       </pre>
       {fields.folder !== undefined ? (
@@ -487,7 +521,12 @@ export function SnippetDefinition({
       {Object.keys(fields.tags ?? {}).length > 0 ? (
         <div className="flex flex-wrap gap-1.5">
           {Object.keys(fields.tags!).map((tag) => (
-            <Tag key={tag}>{tag}</Tag>
+            <Tag
+              key={tag}
+              className="h-auto min-h-5 max-w-full whitespace-pre-wrap"
+            >
+              {tag}
+            </Tag>
           ))}
         </div>
       ) : null}
@@ -526,11 +565,15 @@ export function SnippetDefinition({
 }
 
 export function SnippetDetail({ item }: { item: InventorySnippetResource }) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  useLayoutEffect(() => {
+    heading.current?.focus();
+  }, [item]);
   return (
     <Card className="scoplen-rise">
       <CardContent className="flex flex-col gap-3">
-        <SnippetDefinition fields={item.data.fields} />
-        <p className="select-text m-0 font-mono text-xs text-muted-foreground">
+        <SnippetDefinition fields={item.data.fields} heading={heading} />
+        <p className="select-text m-0 font-mono text-xs wrap-anywhere text-muted-foreground">
           {item.id}
         </p>
       </CardContent>
@@ -559,6 +602,10 @@ export function SnippetPanel({
   const generation = useRef(0);
   const running = useRef(false);
   const draftOpen = useRef(false);
+  const createButton = useRef<HTMLButtonElement>(null);
+  const refreshButton = useRef<HTMLButtonElement>(null);
+  const feedback = useRef<HTMLParagraphElement>(null);
+  const returnFocus = useRef(false);
   const [items, setItems] = useState<InventorySnippetResource[]>([]);
   const [next, setNext] = useState<string | null>(null);
   const [draft, setDraft] = useState<{ original?: InventorySnippetResource }>();
@@ -573,6 +620,14 @@ export function SnippetPanel({
   const blocked = disabled || busy;
   const editable = !blocked && !pending && !reviewRequired;
 
+  useLayoutEffect(() => {
+    if (blocked || !returnFocus.current) return;
+    returnFocus.current = false;
+    if (failure !== undefined || notice) feedback.current?.focus();
+    else if (reviewRequired || pending) refreshButton.current?.focus();
+    else if (!draft && !detail) createButton.current?.focus();
+  });
+
   async function read(actions: SnippetActions, epoch: number, cursor?: string) {
     const page = cursor ? await actions.list(cursor) : await actions.review();
     if (generation.current !== epoch) return;
@@ -584,6 +639,7 @@ export function SnippetPanel({
     const actions = new SnippetActions(teamApi, organization, account);
     const epoch = ++generation.current;
     workflow.current = actions;
+    returnFocus.current = false;
     handle.current = {
       hasPending: () => Boolean(actions.pending),
       hasDraft: () => draftOpen.current,
@@ -648,6 +704,7 @@ export function SnippetPanel({
     } finally {
       if (generation.current === epoch) {
         running.current = false;
+        returnFocus.current = true;
         setBusy(false);
         onBusy(false);
         render((value) => value + 1);
@@ -656,15 +713,17 @@ export function SnippetPanel({
   }
 
   async function closeDraft() {
+    const epoch = generation.current;
     if (
       !(await confirm(
         t(
           "Discard this unsaved Snippet draft?",
           "要放弃尚未保存的片段草稿吗？",
         ),
-      ))
+      )) || epoch !== generation.current
     )
       return;
+    returnFocus.current = true;
     setDraft(undefined);
     draftOpen.current = false;
   }
@@ -680,6 +739,7 @@ export function SnippetPanel({
         </p>
         <div className="flex flex-wrap items-center gap-2">
           <Button
+            ref={refreshButton}
             variant="secondary"
             size="sm"
             disabled={blocked || (Boolean(draft) && !pending)}
@@ -696,10 +756,13 @@ export function SnippetPanel({
             {t("Refresh and review", "刷新并审阅")}
           </Button>
           <Button
+            ref={createButton}
             variant="primary"
             size="sm"
             disabled={!editable || Boolean(draft)}
             onClick={() => {
+              setFailure(undefined);
+              setNotice("");
               setDraft({});
               draftOpen.current = true;
               setDetail(undefined);
@@ -714,14 +777,20 @@ export function SnippetPanel({
       {failure !== undefined ? (
         <Alert variant="destructive" role="alert">
           <AlertDescription className="select-text">
-            {requestFeedback(failure, t)}
+            <p ref={feedback} tabIndex={-1} className="m-0">
+              {requestFeedback(failure, t)}
+            </p>
           </AlertDescription>
         </Alert>
       ) : null}
 
       {notice ? (
         <Alert variant="info" role="status">
-          <AlertDescription className="select-text">{notice}</AlertDescription>
+          <AlertDescription className="select-text">
+            <p ref={failure === undefined ? feedback : undefined} tabIndex={-1} className="m-0">
+              {notice}
+            </p>
+          </AlertDescription>
         </Alert>
       ) : null}
 
@@ -738,9 +807,9 @@ export function SnippetPanel({
 
       {pending ? (
         <Alert variant="destructive">
-          <AlertTitle>
+          <h2 className="m-0 text-sm font-semibold leading-snug">
             {t("Original Snippet operation retained", "已保留原片段操作")}
-          </AlertTitle>
+          </h2>
           <AlertDescription className="select-text flex flex-col gap-3">
             <p className="m-0">
               {t(
@@ -748,7 +817,7 @@ export function SnippetPanel({
                 "创建可能已经完成。可在此登录会话内的 24 小时内确认同一原操作。刷新列表不能确认它，后续拒绝也不能证明此前失败。",
               )}
             </p>
-            <p className="m-0 font-mono text-xs">{pending.body.id}</p>
+            <p className="m-0 font-mono text-xs wrap-anywhere">{pending.body.id}</p>
             <SnippetDefinition fields={pending.body.data.fields} />
             {now >= pending.deadline ? (
               <p className="m-0 font-medium">
@@ -785,6 +854,7 @@ export function SnippetPanel({
                 disabled={blocked}
                 onClick={() =>
                   void (async () => {
+                    const epoch = generation.current;
                     if (
                       await confirm(
                         t(
@@ -793,7 +863,10 @@ export function SnippetPanel({
                         ),
                       )
                     ) {
-                      workflow.current?.discard();
+                      if (epoch !== generation.current || workflow.current?.pending !== pending) return;
+                      workflow.current.discard();
+                      returnFocus.current = true;
+                      setFailure(undefined);
                       setDraft(undefined);
                       draftOpen.current = false;
                       render((value) => value + 1);
@@ -837,14 +910,14 @@ export function SnippetPanel({
               key={item.id}
               className="ui-surface flex flex-wrap items-center justify-between gap-4 px-4 py-3"
             >
-              <div className="flex min-w-0 flex-1 items-center gap-3">
+              <div className="flex min-w-0 basis-full items-center gap-3 sm:flex-1">
                 <HostEgg seed={item.id} size="1.5rem" active={detail?.id === item.id} />
                 <div className="min-w-0">
                   <h2 className="m-0 truncate text-sm font-medium text-foreground">
                     {item.data.fields.name ||
                       t("Unnamed Snippet", "未命名片段")}
                   </h2>
-                  <p className="mt-0.5 mb-0 text-xs text-muted-foreground">
+                  <p className="mt-0.5 mb-0 text-xs wrap-anywhere text-muted-foreground">
                     {Object.keys(item.data.fields.variables ?? {}).length}{" "}
                     {t("variables", "个变量")}
                     {item.data.fields.folder !== undefined
@@ -891,13 +964,14 @@ export function SnippetPanel({
                   disabled={!editable}
                   onClick={() =>
                     void (async () => {
+                      const epoch = generation.current;
                       if (
                         !(await confirm(
                           t(
                             "Delete this Snippet? An unconfirmed result requires refresh and review; deletion is never replayed automatically.",
                             "要删除此片段吗？未确认的结果需要刷新并审阅，不会自动重试删除。",
                           ),
-                        ))
+                        )) || epoch !== generation.current
                       )
                         return;
                       await run(async (actions, epoch) => {
