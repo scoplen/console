@@ -7,8 +7,40 @@ import { AuthConnectionActions } from "~/lib/protocol/auth-connection";
 import { GrantApi } from "~/lib/protocol/grants";
 import { IssuerDraftActions } from "~/lib/protocol/issuer-draft";
 import { MemberLinkActions } from "~/lib/protocol/member-link";
+import { SnippetActions } from "~/lib/protocol/snippets";
 
 describe("createDemoWorkspace (?demo=1 transport)", () => {
+  it("protects the last active Owner and permits self-leave with the current projection", async () => {
+    const { api } = createDemoWorkspace();
+    await api.profile();
+    const [first, second] = (await api.organizations()).items;
+    const [owner] = (await api.members(first!.id)).items;
+    await expect(api.updateMember(first!.id, owner!, { roles: ["member"], status: "active" }))
+      .rejects.toMatchObject({ status: 409 });
+    await expect(api.removeMember(first!.id, owner!)).rejects.toMatchObject({ status: 409 });
+    await expect(api.members(second!.id)).rejects.toMatchObject({ status: 403 });
+    await api.removeMember(second!.id, { id: second!.data.membership.id, etag: second!.etag });
+    expect((await api.organizations()).items).toEqual([first]);
+  });
+
+  it("checks Snippet team and edit versions in the preview", async () => {
+    const { api } = createDemoWorkspace();
+    const account = (await api.profile()).id;
+    const [first, second] = (await api.organizations()).items;
+    const primary = new SnippetActions(api, first!.id, account);
+    const other = new SnippetActions(api, second!.id, account);
+    const item = (await primary.list()).items[0]!;
+    expect(await primary.read(item.id)).toEqual(item);
+    await expect(other.read(item.id)).rejects.toMatchObject({ status: 404 });
+    const created = await other.create({ name: "Release", template: "v1" });
+    const revised = await other.replace(created, { name: "Release", template: "v2" });
+    await expect(other.remove(created)).rejects.toMatchObject({ status: 412 });
+    expect((await other.review()).items).toEqual([revised]);
+    await other.remove(revised);
+    expect((await other.list()).items).toEqual([]);
+    expect((await primary.list()).items).toEqual([item]);
+  });
+
   it("passes every protocol validator used by TeamWorkspace", async () => {
     const { api, username } = createDemoWorkspace();
     expect(username).toBe("alice");
@@ -80,6 +112,8 @@ describe("createDemoWorkspace (?demo=1 transport)", () => {
     const connection = new AuthConnectionActions(api, orgId);
     await connection.readCurrent();
     expect(connection.current).toBeNull();
+    await connection.readGovernance();
+    expect(connection.governance).toBeNull();
 
     const selfLink = new MemberLinkActions(
       api,
