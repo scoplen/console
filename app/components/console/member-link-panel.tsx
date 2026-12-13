@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-import { ExternalLink, Link2 } from "lucide-react";
-import { useEffect, useId, useRef, useState, type RefObject } from "react";
+import { Link2 } from "lucide-react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { Alert, AlertDescription } from "~/components/ui/alert";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
@@ -10,6 +10,8 @@ import { requestFeedback } from "~/lib/protocol/feedback";
 import type { AuthConnectionResource } from "~/lib/protocol/generated/api";
 import { MemberLinkActions } from "~/lib/protocol/member-link";
 import { RequestFailure, type TeamApi } from "~/lib/protocol/team";
+import { DeviceProofPanel, type DeviceProofActivity } from "./device-proof-panel";
+import { ProviderSignInLink } from "./provider-sign-in-link";
 
 export function ConnectionTarget({
   data,
@@ -70,6 +72,13 @@ export function MemberLinkPanel({
   const controller = useRef<MemberLinkActions | null>(null);
   const running = useRef(false);
   const [busy, setBusy] = useState(false);
+  const [checking, setChecking] = useState<MemberLinkActions["current"]>();
+  const [deviceWork, setDeviceWork] = useState<DeviceProofActivity>({ busy: false, pending: false });
+  const deviceWorkRef = useRef(deviceWork);
+  const onDeviceActivity = useCallback((activity: DeviceProofActivity) => {
+    deviceWorkRef.current = activity;
+    setDeviceWork(activity);
+  }, []);
   const [failure, setFailure] = useState<unknown>();
   const [notice, setNotice] = useState("");
   const [review, setReview] = useState<{ linkId: string } | "discard">();
@@ -77,20 +86,24 @@ export function MemberLinkPanel({
 
   const workflow = controller.current;
   const status = workflow?.current;
+  const deviceContext = status ?? checking;
   const candidate = workflow?.candidate;
   const link = status?.link;
-  const blocked = disabled || busy;
+  const blocked = disabled || busy || deviceWork.busy || deviceWork.pending;
   const revision = status?.connection;
   const wait = workflow?.waitRemaining ?? 0;
   const remaining = workflow?.remaining ?? 0;
   const recover = workflow?.recoveryRemaining ?? 0;
   const generation = api.transport.sessionGeneration;
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const actions = new MemberLinkActions(api, organization, membership, named);
     controller.current = actions;
-    handle.current = { hasLocalWork: () => actions.hasLocalWork };
+    handle.current = {
+      hasLocalWork: () => actions.hasLocalWork || deviceWorkRef.current.pending,
+    };
     setBusy(false);
+    setChecking(undefined);
     setFailure(undefined);
     setNotice("");
     setReview(undefined);
@@ -102,7 +115,11 @@ export function MemberLinkPanel({
       running.current = false;
       onBusy(false);
     };
-  }, [api, organization, membership, named, handle, onBusy, generation]);
+  }, [api, api.accountId, api.transport.origin, organization, membership, named, handle, onBusy, generation]);
+
+  useEffect(() => {
+    onBusy(busy || deviceWork.busy);
+  }, [busy, deviceWork.busy, onBusy]);
 
   useEffect(() => {
     const next = Math.min(...[remaining, wait, recover].filter((v) => v > 0));
@@ -119,10 +136,9 @@ export function MemberLinkPanel({
     message = "",
   ) {
     const actions = controller.current;
-    if (!actions || disabled || running.current) return;
+    if (!actions || blocked || running.current) return;
     running.current = true;
     setBusy(true);
-    onBusy(true);
     setFailure(undefined);
     setReview(undefined);
     setNotice("");
@@ -134,24 +150,24 @@ export function MemberLinkPanel({
     } finally {
       if (controller.current === actions) {
         running.current = false;
+        setChecking(undefined);
         setBusy(false);
-        onBusy(false);
       }
     }
   }
 
   return (
     <Card aria-labelledby={heading} aria-busy={busy}>
-      <CardHeader>
-        <CardTitle>
-          <span id={heading} className="flex items-center gap-2">
-            <Link2 aria-hidden="true" className="size-4 text-primary" />
+      <CardHeader className="flex flex-wrap items-center justify-between">
+        <CardTitle as="h2">
+          <span id={heading} className="flex items-center gap-2 wrap-anywhere">
+            <Link2 aria-hidden="true" className="size-4 shrink-0 text-primary" />
             {named
               ? t(`Identity link for ${username}`, `成员 ${username} 的身份关联`)
               : t("Your team identity link", "你的团队身份关联")}
           </span>
         </CardTitle>
-        <Badge variant="outline">
+        <Badge variant="outline" className="max-w-full rounded-md wrap-anywhere whitespace-normal">
           {t(
             `Scoplen account ${username} · Team ${teamName}`,
             `Scoplen 账号 ${username} · 团队 ${teamName}`,
@@ -164,7 +180,13 @@ export function MemberLinkPanel({
             variant="secondary"
             size="sm"
             disabled={blocked}
-            onClick={() => void run((w) => w.read())}
+            onClick={() =>
+              void run((w) => {
+                // Keep a verified panel mounted but hidden until this read settles.
+                if (deviceWork.verified) setChecking(w.current);
+                return w.read();
+              })
+            }
           >
             {t("Check current link", "查看当前关联")}
           </Button>
@@ -219,7 +241,7 @@ export function MemberLinkPanel({
                   )}
             </p>
             {link ? (
-              <p className="select-text m-0 font-mono text-xs text-muted-foreground">
+              <p className="select-text m-0 font-mono text-xs break-all text-muted-foreground">
                 {t("Link ID", "关联 ID")} {link.id} ·{" "}
                 <time dateTime={link.created_at}>{link.created_at}</time>
               </p>
@@ -269,6 +291,17 @@ export function MemberLinkPanel({
           </div>
         ) : null}
 
+        {!named && deviceContext?.link && deviceContext.connection && !workflow?.pending ? (
+          <DeviceProofPanel
+            api={api}
+            link={deviceContext.link}
+            connection={deviceContext.connection}
+            checking={Boolean(checking)}
+            disabled={disabled || busy || Boolean(review)}
+            onActivity={onDeviceActivity}
+          />
+        ) : null}
+
         {wait > 0 ? (
           <Alert variant="info" role="status">
             <AlertDescription>
@@ -302,16 +335,9 @@ export function MemberLinkPanel({
               {candidate.url &&
               revision?.id === candidate.connection.id &&
               !blocked ? (
-                <a
-                  href={candidate.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  referrerPolicy="no-referrer"
-                  className="ui-control inline-flex h-8 items-center gap-1.5 rounded-md bg-raised px-3 text-xs font-medium text-foreground hover:bg-inset"
-                >
-                  <ExternalLink aria-hidden="true" className="size-3.5" />
+                <ProviderSignInLink href={candidate.url}>
                   {t("Open provider in a new tab", "在新标签页打开身份提供方")}
-                </a>
+                </ProviderSignInLink>
               ) : null}
               {candidate.data.status === "pending" ? (
                 <Button
@@ -398,8 +424,8 @@ export function MemberLinkPanel({
                       "丢弃原请求后，此标签页将无法恢复原结果。",
                     )
                   : t(
-                      `Remove the reviewed identity link for ${username} in ${teamName}? The Scoplen account and team membership remain active.`,
-                      `移除 ${username} 在 ${teamName} 中的此项身份关联？Scoplen 账号及团队成员资格会保留。`,
+                      `Remove the reviewed identity link for ${username} in ${teamName}? The Scoplen account and team membership remain active. Unlinking blocks issuance and receipt recovery that require this link. It does not revoke issued certificates or end existing direct connections.`,
+                      `移除 ${username} 在 ${teamName} 中的此项身份关联？Scoplen 账号及团队成员资格会保留。需要此关联的证书签发和回执恢复将受阻。已签发的证书不会因此撤销，现有直连也不会断开。`,
                     )}
               </p>
               <div className="flex flex-wrap gap-2">

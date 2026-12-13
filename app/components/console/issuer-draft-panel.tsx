@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { Copy, ExternalLink } from "lucide-react";
+import { Copy } from "lucide-react";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { Alert, AlertDescription } from "~/components/ui/alert";
 import { Badge } from "~/components/ui/badge";
@@ -22,6 +22,7 @@ import {
   AuthConnectionPanel,
   type AuthConnectionHandle,
 } from "./auth-connection-panel";
+import { ProviderSignInLink } from "./provider-sign-in-link";
 
 export interface IssuerDraftHandle {
   hasLocalWork(): boolean;
@@ -35,7 +36,7 @@ export function DraftDetail({ draft }: { draft: AuthConnectionDraftResource }) {
         <h3 className="ui-display m-0 text-sm">
           {t("Issuer draft", "签发方草案")}
         </h3>
-        <Badge variant="outline">
+        <Badge variant="outline" className="max-w-full rounded-md wrap-anywhere whitespace-normal">
           {t("Generation", "草案版本")} · {draft.id}
         </Badge>
       </div>
@@ -98,7 +99,7 @@ export function DraftRegistration({
         ) : null}
         {settings ? (
           <>
-            <dl className="select-text m-0 grid gap-2 text-xs">
+            <dl className="select-text m-0 grid min-w-0 gap-2 text-xs wrap-anywhere">
               {Object.entries(settings).map(([field, value]) => (
                 <div key={field}>
                   <dt className="font-mono text-muted-foreground">{field}</dt>
@@ -229,15 +230,9 @@ function DraftLoginPanel({
       {pending ? (
         <div className="flex flex-wrap items-center gap-2">
           {login.url && !disabled && !busy ? (
-            <a
-              href={login.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="ui-control inline-flex h-8 items-center gap-1.5 rounded-md bg-raised px-3 text-xs font-medium text-foreground hover:bg-inset"
-            >
-              <ExternalLink aria-hidden="true" className="size-3.5" />
+            <ProviderSignInLink href={login.url}>
               {t("Open Auth sign-in in a new tab", "在新标签页打开 Auth 登录")}
-            </a>
+            </ProviderSignInLink>
           ) : null}
           <Button
             variant="secondary"
@@ -267,6 +262,7 @@ function DraftLoginPanel({
               client_id: String(form.get("client_id")),
               client_secret: String(form.get("client_secret")),
             });
+            form.delete("client_secret");
           }}
         >
           <FieldGroup>
@@ -537,11 +533,9 @@ export function IssuerDraftPanel({
 
   return (
     <Card aria-labelledby="issuer-draft-heading" aria-busy={busy || connectionBusy}>
-      <CardHeader>
-        <CardTitle>
-          <span id="issuer-draft-heading">
-            {t("Connect EvenRel", "连接 EvenRel")}
-          </span>
+      <CardHeader className="flex flex-wrap items-center justify-between">
+        <CardTitle as="h2" id="issuer-draft-heading" tabIndex={-1} className="scroll-mt-6">
+          {t("Connect EvenRel", "连接 EvenRel")}
         </CardTitle>
         <Badge variant="outline">OIDC Federation</Badge>
       </CardHeader>

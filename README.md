@@ -66,6 +66,26 @@ proof and never run automatically. **Lock this tab** removes local access
 immediately, even while sign out is pending. It does not confirm server
 revocation. Use it if the retry window expires.
 
+### Linked devices and SSH certificate governance
+
+In **Team settings**, select **Check current link** for your own linked membership.
+Select **Show enrolled devices**, choose one device, and start sign-in within five
+minutes of signing in with your Scoplen password. Check the selected device ID and
+deadline in the original tab. Complete sign-in with the provider in the new tab,
+then select **Check sign-in result** in the original tab before the deadline. The
+server keeps the proof for that device only. Repeat for each additional device.
+Abandon a pending attempt here or wait for it to expire if its original response
+was lost. Returning to this tab checks the local deadline without sending a
+request. If the request expired, sign in again with your Scoplen password before
+starting a new one.
+
+**Check current link** hides the Device result while the request runs. The original
+result returns only for the same signed-in member, link, provider connection and
+selected device within its original validity period. A failed check, a changed
+binding or refreshing the device list clears the result. Checking the link cannot
+extend a proof or grant SSH access.
+
+
 The in-tree Server Console currently has the D-174 Device sign-in proof and D-175
 certificate-governance controls. Their adoption in this frontend remains part of the
 migration.

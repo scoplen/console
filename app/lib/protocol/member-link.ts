@@ -111,10 +111,23 @@ function noTag(etag: string | null) {
 function reviewRequired(): never {
   throw new RequestFailure("link_review_required");
 }
+function sameConnection(
+  active: OrganizationLinkConnection | null | undefined,
+  reviewed: OrganizationLinkConnection,
+) {
+  return (
+    active?.id === reviewed.id &&
+    active.etag === reviewed.etag &&
+    active.issuer === reviewed.issuer &&
+    active.client_id === reviewed.client_id &&
+    active.space_id === reviewed.space_id
+  );
+}
 
 export class MemberLinkActions {
   readonly #api: TeamApi;
   readonly #account: string;
+  readonly #origin: string;
   readonly #generation: number | undefined;
   readonly #context: Context;
   readonly #named: boolean;
@@ -135,6 +148,7 @@ export class MemberLinkActions {
   ) {
     this.#api = api;
     this.#account = uuid(api.accountId);
+    this.#origin = api.transport.origin;
     this.#generation = api.transport.sessionGeneration;
     this.#context = {
       organization_id: uuid(organization),
@@ -192,6 +206,7 @@ export class MemberLinkActions {
     if (
       this.#disposed ||
       this.#api.accountId !== this.#account ||
+      this.#api.transport.origin !== this.#origin ||
       this.#api.transport.sessionGeneration !== this.#generation
     ) {
       this.dispose();
@@ -211,6 +226,7 @@ export class MemberLinkActions {
   }
   async read() {
     await this.#run(async () => {
+      const previous = this.current;
       this.current = undefined;
       this.receipt = undefined;
       const reply = await this.#api.transport.request("GET", this.#path);
@@ -229,23 +245,26 @@ export class MemberLinkActions {
         }
         const settings =
           fields.connection === null ? null : publicFields(fields.connection);
-        return {
-          ...status,
-          connection: settings && {
-            ...version(settings),
-            ...connectionTarget(settings),
-          },
+        const connection = settings && {
+          ...version(settings),
+          ...connectionTarget(settings),
         };
+        // Only an identical, fully validated binding can retain a Device result.
+        if (
+          previous?.link &&
+          status.link &&
+          previous.link.id === status.link.id &&
+          previous.link.etag === status.link.etag &&
+          previous.link.created_at === status.link.created_at &&
+          previous.connection &&
+          sameConnection(connection, previous.connection)
+        )
+          return previous;
+        return { ...status, connection };
       });
       if (
         this.#candidate &&
-        (this.current.connection?.id !== this.#candidate.connection.id ||
-          this.current.connection.issuer !==
-            this.#candidate.connection.issuer ||
-          this.current.connection.client_id !==
-            this.#candidate.connection.client_id ||
-          this.current.connection.space_id !==
-            this.#candidate.connection.space_id ||
+        (!sameConnection(this.current.connection, this.#candidate.connection) ||
           this.current.link)
       )
         this.#candidate = undefined;
