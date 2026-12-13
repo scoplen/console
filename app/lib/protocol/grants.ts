@@ -223,8 +223,10 @@ export class GrantActions {
   reviewRequired = false;
   #active = true;
   #running = false;
+  readonly #session: number | undefined;
   constructor(api: GrantApi) {
     this.api = api;
+    this.#session = api.transport.sessionGeneration;
   }
   dispose(): void {
     this.#active = false;
@@ -235,27 +237,31 @@ export class GrantActions {
     this.reviewRequired = true;
   }
   reviewed(): void {
-    this.current();
+    this.assertCurrent();
     this.reviewRequired = false;
   }
-  private current(): void {
+  assertCurrent(): void {
+    if (this.api.transport.sessionGeneration !== this.#session) this.dispose();
     if (!this.#active) throw new RequestFailure("session_changed");
   }
   private async execute<T>(action: () => Promise<T>): Promise<T> {
-    this.current();
+    this.assertCurrent();
     if (this.#running) throw new Error("Grant action already in progress.");
     this.#running = true;
     try {
       const result = await action();
-      this.current();
+      this.assertCurrent();
       return result;
+    } catch (error) {
+      this.assertCurrent();
+      throw error;
     } finally {
       this.#running = false;
     }
   }
   async create(fields: GrantFields): Promise<GrantResource> {
-    this.current();
-    if (this.pending || this.reviewRequired)
+    this.assertCurrent();
+    if (this.#running || this.pending || this.reviewRequired)
       throw new Error("Review the current Grant state first.");
     const data = Object.freeze(grantFields(fields));
     this.pending = Object.freeze({
@@ -269,14 +275,14 @@ export class GrantActions {
     return this.attempt(false);
   }
   private async attempt(initial: boolean): Promise<GrantResource> {
-    this.current();
+    this.assertCurrent();
     const intent = this.pending;
     if (!intent || Date.now() >= intent.deadline)
       throw new Error("Original Grant confirmation is unavailable.");
     return this.execute(async () => {
       try {
         const result = await this.api.create(intent.body, intent.key);
-        this.current();
+        this.assertCurrent();
         this.pending = undefined;
         return result;
       } catch (error) {

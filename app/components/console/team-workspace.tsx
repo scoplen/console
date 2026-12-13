@@ -186,6 +186,7 @@ export function TeamWorkspace({
   const [csvImport, setCsvImport] = useState(false);
   const [importBusy, setImportBusy] = useState(false);
   const [snippetBusy, setSnippetBusy] = useState(false);
+  const [grantBusy, setGrantBusy] = useState(false);
   const [issuerBusy, setIssuerBusy] = useState(false);
   const [linkBusy, setLinkBusy] = useState(false);
   const [reviewedSettingsTeam, setReviewedSettingsTeam] = useState<string>();
@@ -199,6 +200,7 @@ export function TeamWorkspace({
   const invitationHandle = useRef<InvitationHandle | null>(null);
   const importHandle = useRef<InventoryImportHandle | null>(null);
   const snippetHandle = useRef<SnippetHandle | null>(null);
+  const grantHandle = useRef<{ hasLocalWork(): boolean } | null>(null);
   const issuerHandle = useRef<IssuerDraftHandle | null>(null);
   const linkHandle = useRef<{ hasLocalWork(): boolean } | null>(null);
   const pending = useRef<PendingReceipt | undefined>(undefined);
@@ -210,6 +212,7 @@ export function TeamWorkspace({
     busy ||
     importBusy ||
     snippetBusy ||
+    grantBusy ||
     issuerBusy ||
     linkBusy ||
     session.busy ||
@@ -292,6 +295,7 @@ export function TeamWorkspace({
         importHandle.current?.hasPending() ||
         snippetHandle.current?.hasPending() ||
         snippetHandle.current?.hasDraft() ||
+        grantHandle.current?.hasLocalWork() ||
         issuerHandle.current?.hasLocalWork() ||
         linkHandle.current?.hasLocalWork()
       ) {
@@ -324,6 +328,16 @@ export function TeamWorkspace({
   }
 
   async function guardLeave(): Promise<boolean> {
+    if (
+      grantHandle.current?.hasLocalWork() &&
+      !(await confirm(
+        t(
+          "Leave Host Grants? This clears the draft and any confirmation data. Creation may have completed. Review current Grants before creating a replacement.",
+          "要离开主机连接授权吗？草稿和原创建操作的确认数据将丢失。创建可能已经完成，请先查看当前授权，再创建替代授权。",
+        ),
+      ))
+    )
+      return false;
     if (
       linkHandle.current?.hasLocalWork() &&
       !(await confirm(
@@ -709,6 +723,7 @@ export function TeamWorkspace({
           signOutDisabled:
             busy ||
             importBusy ||
+            grantBusy ||
             issuerBusy ||
             linkBusy ||
             session.busy ||
@@ -1201,10 +1216,12 @@ export function TeamWorkspace({
                 </Alert>
               ) : (
                 <GrantPanel
-                  key={team.id}
+                  key={`${team.id}:${api.transport.sessionGeneration}`}
                   teamApi={api}
                   organization={team.id}
-                  disabled={busy || session.busy}
+                  disabled={busy || session.busy || Boolean(pending.current)}
+                  handle={grantHandle}
+                  onBusy={setGrantBusy}
                 />
               )
             ) : section === "requests" ? (

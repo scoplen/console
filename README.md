@@ -117,6 +117,30 @@ import** within 24 hours. This reuses the reviewed rows and operation key.
 After discarding a confirmation, refresh and inspect inventory before
 preparing another import.
 
+### Host Grants
+
+Open **Host Grants** in a team to inspect connection permissions. Choose
+**Create Grant** or **View / edit**, then select an active member and Host.
+The remote username preserves spaces and letter case. Enter UTC times to the
+second, or select **No expiry**. Check the interval and identity under
+**Review Grant** before saving. A Grant does not change Host visibility.
+**Withdraw** opens a review. **Withdraw Grant** stops new certificates from
+using that Grant. Replacement applies the new terms to future requests.
+Neither action adds issued certificates to the KRL.
+
+For a membership revocation, use an authorized enrolled Device to save a
+fresh team KRL in the desktop client's SSH setup. The browser cannot download
+it. A Host that trusts the CA may still accept a certificate for new SSH or
+SFTP connections until it expires or the Host applies a KRL listing that
+certificate through `RevokedKeys`. Neither expiry nor a KRL update closes an
+established direct connection. Review managed sessions at the Gateway.
+
+For a lost creation response, keep the same tab and login open and use
+**Confirm original creation** within 24 hours. A confirmation can describe a
+Grant that has since changed or been withdrawn. Use **Refresh Grants** to
+review current state after a stale or uncertain replacement or withdrawal.
+Leaving the panel discards its draft and any original confirmation data.
+
 ### Team Snippets
 
 Open **Snippets** in a team to review shared templates and edit their variable

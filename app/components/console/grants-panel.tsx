@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 import { Plus, RefreshCw } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useImperativeHandle, useRef, useState, type RefObject } from "react";
 import { ChoiceSelect } from "~/components/scoplen/choice-select";
 import { useConfirmation } from "~/components/scoplen/dialog";
 import { EmptyState } from "~/components/scoplen/empty-state";
 import { HostEgg } from "~/components/scoplen/host-egg";
-import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
+import { Alert, AlertDescription } from "~/components/ui/alert";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "~/components/ui/card";
+import { Card, CardContent, CardHeader } from "~/components/ui/card";
 import { FieldGroup, FormField } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
 import { useLocale } from "~/lib/locale";
@@ -26,6 +26,7 @@ import {
   grantStatus,
 } from "~/lib/protocol/grants";
 import { RequestFailure, type TeamApi } from "~/lib/protocol/team";
+import { useSshAccessNotice } from "./ssh-access-notice";
 
 interface Draft {
   fields: GrantFields;
@@ -44,7 +45,7 @@ export function GrantPreview({
 }) {
   const { t } = useLocale();
   return (
-    <dl className="select-text m-0 grid gap-x-4 gap-y-2 rounded-md border border-border bg-inset/35 p-3 text-xs sm:grid-cols-5">
+    <dl className="select-text m-0 grid min-w-0 grid-cols-1 gap-x-4 gap-y-2 rounded-md border border-border bg-inset/35 p-3 text-xs wrap-anywhere @sm:grid-cols-2 @3xl:grid-cols-5">
       <div>
         <dt className="text-muted-foreground">{t("Member", "成员")}</dt>
         <dd className="m-0 font-medium text-foreground">{member}</dd>
@@ -57,7 +58,9 @@ export function GrantPreview({
         <dt className="text-muted-foreground">
           {t("Remote user", "远程用户名")}
         </dt>
-        <dd className="m-0 font-mono text-foreground">{fields.remote_user}</dd>
+        <dd className="m-0 font-mono whitespace-break-spaces text-foreground">
+          <bdi>{fields.remote_user}</bdi>
+        </dd>
       </div>
       <div>
         <dt className="text-muted-foreground">
@@ -87,16 +90,26 @@ export function GrantPanel({
   teamApi,
   organization,
   disabled,
+  handle,
+  onBusy,
 }: {
   teamApi: TeamApi;
   organization: string;
   disabled: boolean;
+  handle: RefObject<{ hasLocalWork(): boolean } | null>;
+  onBusy: (busy: boolean) => void;
 }) {
   const { t } = useLocale();
   const { confirm, dialog } = useConfirmation();
+  const sshAccess = useSshAccessNotice();
   const workflow = useRef<GrantActions | null>(null);
   const generation = useRef(0);
   const running = useRef(false);
+  const editor = useRef<HTMLHeadingElement>(null);
+  const review = useRef<HTMLHeadingElement>(null);
+  const feedback = useRef<HTMLDivElement>(null);
+  const opener = useRef<HTMLButtonElement>(null);
+  const returnFocus = useRef(false);
   const [items, setItems] = useState<GrantResource[]>([]);
   const [next, setNext] = useState<string | null>(null);
   const [members, setMembers] = useState<TeamMemberResource[]>([]);
@@ -105,6 +118,7 @@ export function GrantPanel({
   const [hostNext, setHostNext] = useState<string | null>(null);
   const [choiceFailure, setChoiceFailure] = useState(false);
   const [busy, setBusy] = useState(true);
+  const [ready, setReady] = useState(false);
   const [draft, setDraft] = useState<Draft | undefined>();
   const [failure, setFailure] = useState<unknown>();
   const [notice, setNotice] = useState("");
@@ -113,7 +127,21 @@ export function GrantPanel({
   const blocked = disabled || busy;
   const pending = workflow.current?.pending;
   const reviewRequired = workflow.current?.reviewRequired ?? false;
-  const editable = !blocked && !pending && !reviewRequired;
+  const editing = Boolean(draft && !pending && !reviewRequired);
+  const editable = ready && !blocked && !pending && !reviewRequired && !editing;
+
+  useImperativeHandle(handle, () => ({
+    hasLocalWork: () => editing || Boolean(workflow.current?.pending),
+  }), [editing]);
+
+  useEffect(() => {
+    if (blocked || !returnFocus.current) return;
+    returnFocus.current = false;
+    if (failure !== undefined || notice || reviewRequired) feedback.current?.focus();
+    else if (draft?.preview) review.current?.focus();
+    else if (draft) editor.current?.focus();
+    else opener.current?.focus();
+  });
 
   const memberName = (id: string) =>
     members.find((item) => item.id === id)?.data.username ?? id;
@@ -133,8 +161,11 @@ export function GrantPanel({
   };
 
   async function read(actions: GrantActions, epoch: number, cursor?: string) {
+    actions.assertCurrent();
     const page = await actions.api.list(cursor);
     if (generation.current !== epoch) return;
+    actions.assertCurrent();
+    setReady(true);
     setItems((current) => (cursor ? [...current, ...page.items] : page.items));
     setNext(page.next_cursor);
   }
@@ -147,6 +178,9 @@ export function GrantPanel({
     const epoch = ++generation.current;
     running.current = true;
     setBusy(true);
+    onBusy(true);
+    setReady(false);
+    returnFocus.current = false;
     setItems([]);
     setNext(null);
     setMembers([]);
@@ -160,7 +194,9 @@ export function GrantPanel({
       .then(() => (generation.current === epoch ? choices(epoch) : undefined))
       .catch((error: unknown) => {
         if (generation.current === epoch) {
+          setReady(false);
           setItems([]);
+          setNext(null);
           setFailure(error);
         }
       })
@@ -168,24 +204,18 @@ export function GrantPanel({
         if (generation.current === epoch) {
           running.current = false;
           setBusy(false);
+          onBusy(false);
         }
       });
     const timer = window.setInterval(() => setNow(Date.now()), 30_000);
-    const warn = (event: BeforeUnloadEvent) => {
-      if (actions.pending) {
-        event.preventDefault();
-        event.returnValue = "";
-      }
-    };
-    window.addEventListener("beforeunload", warn);
     return () => {
       ++generation.current;
       actions.dispose();
       running.current = false;
+      onBusy(false);
       window.clearInterval(timer);
-      window.removeEventListener("beforeunload", warn);
     };
-  }, [teamApi, organization]);
+  }, [teamApi, organization, onBusy]);
 
   async function run(
     action: (actions: GrantActions, epoch: number) => Promise<void>,
@@ -195,17 +225,21 @@ export function GrantPanel({
     if (!actions || running.current || disabled) return;
     running.current = true;
     setBusy(true);
+    onBusy(true);
     setFailure(undefined);
     setNotice("");
     try {
+      actions.assertCurrent();
       await action(actions, epoch);
     } catch (error) {
       if (generation.current === epoch) {
         setFailure(error);
+        if (actions.reviewRequired) setDraft(undefined);
         if (
           error instanceof RequestFailure &&
-          [401, 403, 404].includes(error.status)
+          (error.code === "session_changed" || [401, 403, 404].includes(error.status))
         ) {
+          setReady(false);
           setItems([]);
           setNext(null);
           setMembers([]);
@@ -216,7 +250,9 @@ export function GrantPanel({
     } finally {
       if (generation.current === epoch) {
         running.current = false;
+        returnFocus.current = true;
         setBusy(false);
+        onBusy(false);
         renderPending((value) => value + 1);
       }
     }
@@ -239,6 +275,7 @@ export function GrantPanel({
           ),
     ]);
     if (generation.current !== epoch) return;
+    workflow.current?.assertCurrent();
     const [memberResult, hostResult] = results;
     setChoiceFailure(results.some((result) => result.status === "rejected"));
     if (memberResult.status === "fulfilled") {
@@ -274,6 +311,7 @@ export function GrantPanel({
   ) {
     const current = original ? await actions.api.get(original.id) : undefined;
     if (generation.current !== epoch) return;
+    actions.assertCurrent();
     await choices(epoch);
     if (generation.current !== epoch) return;
     const fields = current
@@ -303,7 +341,8 @@ export function GrantPanel({
   }
 
   function preview() {
-    if (!draft) return;
+    if (!draft || blocked || draft.preview) return;
+    returnFocus.current = true;
     try {
       const fields = grantFields(draft.fields);
       if (
@@ -332,12 +371,12 @@ export function GrantPanel({
     else if (draft) await actions.create(draft.fields);
     if (generation.current !== epoch) return;
     setDraft(undefined);
+    setReady(false);
+    setItems([]);
+    setNext(null);
     setNotice(
       confirmation
-        ? t(
-            "Original creation confirmed. The list shows current Grants.",
-            "已确认原创建操作。列表显示当前授权。",
-          )
+        ? t("Original creation confirmed.", "已确认原创建操作。")
         : t("Grant saved.", "授权已保存。"),
     );
     await read(actions, epoch);
@@ -345,7 +384,7 @@ export function GrantPanel({
 
   return (
     <section
-      className="flex flex-col gap-4"
+      className="@container flex min-w-0 flex-col gap-4"
       aria-label={t("Host Grants", "主机连接授权")}
       aria-busy={busy}
     >
@@ -353,15 +392,15 @@ export function GrantPanel({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="select-text m-0 max-w-2xl text-sm text-muted-foreground">
           {t(
-            "Give a member permission to connect to one Host as a specific remote user. Host visibility is managed separately. Withdrawing a Grant stops new certificates; certificates already issued expire normally and existing SSH sessions continue.",
-            "允许成员以指定远程用户名连接一台主机。主机可见权限单独管理。撤回授权会停止签发新证书；已签发的证书正常到期，现有 SSH 会话继续运行。",
+            "Give a member permission to connect to one Host as a specific remote user. Manage Host visibility separately. Withdrawing a Grant stops new certificates under that Grant. Issued certificates keep their expiry and existing direct connections stay open.",
+            "允许成员以指定远程用户名连接一台主机。主机可见权限单独管理。撤回授权后，团队不再依据该授权签发新证书。已签发的证书到期时间不变，现有直连不会断开。",
           )}
         </p>
         <div className="flex flex-wrap items-center gap-2">
           <Button
             variant="secondary"
             size="sm"
-            disabled={blocked}
+            disabled={blocked || editing}
             onClick={() =>
               void run(async (actions, epoch) => {
                 await read(actions, epoch);
@@ -387,7 +426,10 @@ export function GrantPanel({
             variant="primary"
             size="sm"
             disabled={!editable}
-            onClick={() => void run(open)}
+            onClick={(event) => {
+              opener.current = event.currentTarget;
+              void run(open);
+            }}
           >
             <Plus aria-hidden="true" className="size-3.5" />
             {t("Create Grant", "创建授权")}
@@ -397,32 +439,43 @@ export function GrantPanel({
 
       {notice ? (
         <Alert variant="info" role="status">
-          <AlertDescription className="select-text">{notice}</AlertDescription>
+          <div
+            ref={failure === undefined ? feedback : undefined}
+            tabIndex={-1}
+            className="select-text"
+          >
+            {notice}
+          </div>
         </Alert>
       ) : null}
 
       {failure !== undefined ? (
-        <Alert variant="destructive" role="alert">
-          <AlertDescription className="select-text">
-            {failure instanceof RequestFailure &&
-            failure.code === "invalid_grant_input"
+        <Alert variant="destructive" role="alert" className="text-foreground">
+          <div ref={feedback} tabIndex={-1} className="select-text wrap-anywhere">
+            {failure instanceof RequestFailure && failure.code === "session_changed"
+              ? t(
+                  "This session ended. Sign in again and review the current Grants.",
+                  "会话已结束。请重新登录并查看当前授权。",
+                )
+              : failure instanceof RequestFailure && failure.code === "invalid_grant_input"
               ? t(
                   "Choose a current member and Host, enter a short remote username without control characters, and use UTC times such as 2030-01-01T09:00:00Z. The end must follow the start, or choose No expiry.",
                   "请选择当前成员与主机，输入不含控制字符的简短远程用户名，并按 2030-01-01T09:00:00Z 格式填写 UTC 时间。结束必须晚于开始，或选择无到期时间。",
                 )
               : requestFeedback(failure, t)}
-          </AlertDescription>
+          </div>
         </Alert>
       ) : null}
 
       {pending ? (
         <Alert
           variant="destructive"
+          className="text-foreground"
           aria-label={t("Unconfirmed creation", "待确认的创建操作")}
         >
-          <AlertTitle>
+          <h2 className="m-0 text-sm font-semibold">
             {t("Creation is unconfirmed", "创建结果尚未确认")}
-          </AlertTitle>
+          </h2>
           <AlertDescription className="flex flex-col gap-3">
             <p className="select-text m-0">
               {t(
@@ -458,9 +511,13 @@ export function GrantPanel({
                           "要丢弃确认数据吗？创建可能已完成。请刷新并查看当前授权，再创建替代授权。",
                         ),
                       )) &&
-                      epoch === generation.current
+                      epoch === generation.current &&
+                      workflow.current?.pending === pending
                     ) {
                       workflow.current?.discard();
+                      setFailure(undefined);
+                      setNotice("");
+                      returnFocus.current = true;
                       setDraft(undefined);
                       renderPending((value) => value + 1);
                     }
@@ -484,23 +541,23 @@ export function GrantPanel({
 
       {reviewRequired ? (
         <Alert variant="info" role="status">
-          <AlertDescription>
+          <div ref={failure === undefined && !notice ? feedback : undefined} tabIndex={-1}>
             {t(
               "Refresh Grants and review the current values before another edit. Your previous edit will not be resent.",
               "请刷新授权并查看当前值后再编辑。不会重新发送之前的编辑。",
             )}
-          </AlertDescription>
+          </div>
         </Alert>
       ) : null}
 
       {draft && !pending && !reviewRequired ? (
         <Card className="scoplen-rise">
           <CardHeader>
-            <CardTitle>
+            <h2 ref={editor} tabIndex={-1} className="ui-display m-0 text-base leading-snug">
               {draft.original
                 ? t("Replace Grant", "替换授权")
                 : t("New Grant", "新授权")}
-            </CardTitle>
+            </h2>
           </CardHeader>
           <CardContent>
             <form
@@ -628,7 +685,7 @@ export function GrantPanel({
 
                 {draft.preview ? (
                   <div className="flex flex-col gap-2 pt-2">
-                    <h3 className="ui-display m-0 text-sm">
+                    <h3 ref={review} tabIndex={-1} className="ui-display m-0 text-sm">
                       {t("Review connection permission", "确认连接权限")}
                     </h3>
                     <GrantPreview
@@ -636,6 +693,15 @@ export function GrantPanel({
                       member={memberName(draft.fields.membership)}
                       host={hostName(draft.fields.host)}
                     />
+                    {draft.original ? (
+                      <p className="m-0 text-sm wrap-anywhere">
+                        {t(
+                          "Replacing this Grant applies the new terms to future requests. It adds no certificates to the key revocation list (KRL).",
+                          "替换授权后，后续申请将使用新条件。此操作不会将已签发的证书加入密钥撤销列表（KRL）。",
+                        )}{" "}
+                        {sshAccess}
+                      </p>
+                    ) : null}
                   </div>
                 ) : null}
 
@@ -657,7 +723,11 @@ export function GrantPanel({
                       <Button
                         variant="secondary"
                         disabled={blocked}
-                        onClick={() => setDraft({ ...draft, preview: false })}
+                        onClick={() => {
+                          setFailure(undefined);
+                          returnFocus.current = true;
+                          setDraft({ ...draft, preview: false });
+                        }}
                       >
                         {t("Back to edit", "返回编辑")}
                       </Button>
@@ -670,7 +740,11 @@ export function GrantPanel({
                   <Button
                     variant="ghost"
                     disabled={blocked}
-                    onClick={() => setDraft(undefined)}
+                    onClick={() => {
+                      setFailure(undefined);
+                      returnFocus.current = true;
+                      setDraft(undefined);
+                    }}
                   >
                     {t("Cancel", "取消")}
                   </Button>
@@ -704,14 +778,14 @@ export function GrantPanel({
               className="ui-surface flex flex-col gap-3 p-4"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2.5">
+                <div className="flex min-w-0 flex-wrap items-center gap-2.5">
                   <HostEgg
                     seed={item.id}
                     size="1.5rem"
                     active={st.code === "active"}
                     attention={st.code === "expired"}
                   />
-                  <h2 className="m-0 text-sm font-medium text-foreground">
+                  <h2 className="m-0 text-sm font-medium wrap-anywhere text-foreground">
                     {memberName(item.data.membership)}
                   </h2>
                   <Badge
@@ -731,9 +805,10 @@ export function GrantPanel({
                     variant="secondary"
                     size="sm"
                     disabled={!editable}
-                    onClick={() =>
-                      void run((actions, epoch) => open(actions, epoch, item))
-                    }
+                    onClick={(event) => {
+                      opener.current = event.currentTarget;
+                      void run((actions, epoch) => open(actions, epoch, item));
+                    }}
                   >
                     {t("View / edit", "查看／编辑")}
                   </Button>
@@ -741,26 +816,31 @@ export function GrantPanel({
                     variant="destructive"
                     size="sm"
                     disabled={!editable}
-                    onClick={() =>
-                      void run(async (actions, epoch) => {
-                        if (
-                          !(await confirm(
-                            t(
-                              `Withdraw this Grant for ${memberName(item.data.membership)} on ${hostName(item.data.host)} as “${item.data.remote_user}”? New certificates will no longer use it. Already issued certificates expire normally.`,
-                              `撤回成员 ${memberName(item.data.membership)} 以“${item.data.remote_user}”连接 ${hostName(item.data.host)} 的授权吗？此后不再使用它签发新证书。已签发的证书正常到期。`,
-                            ),
-                          )) ||
-                          epoch !== generation.current
-                        )
-                          return;
+                    onClick={async () => {
+                      const ticket = generation.current;
+                      if (
+                        !(await confirm(
+                          t(
+                            `Withdraw this Grant for ${memberName(item.data.membership)} on ${hostName(item.data.host)} as “${item.data.remote_user}”?\n\nWithdrawal stops new certificates under this Grant. It adds no certificates to the key revocation list (KRL).`,
+                            `撤回成员 ${memberName(item.data.membership)} 以“${item.data.remote_user}”连接 ${hostName(item.data.host)} 的授权吗？\n\n此后不再依据该授权签发新证书。此操作不会将已签发的证书加入密钥撤销列表（KRL）。`,
+                          ) + "\n\n" + sshAccess,
+                          t("Withdraw Grant", "撤回授权"),
+                        )) ||
+                        ticket !== generation.current
+                      )
+                        return;
+                      await run(async (actions, epoch) => {
                         await actions.withdraw(item);
                         if (epoch === generation.current) {
+                          setReady(false);
+                          setItems([]);
+                          setNext(null);
                           setDraft(undefined);
                           setNotice(t("Grant withdrawn.", "授权已撤回。"));
                           await read(actions, epoch);
                         }
-                      })
-                    }
+                      });
+                    }}
                   >
                     {t("Withdraw", "撤回")}
                   </Button>
@@ -771,7 +851,7 @@ export function GrantPanel({
                 member={memberName(item.data.membership)}
                 host={hostName(item.data.host)}
               />
-              <p className="select-text m-0 font-mono text-xs text-muted-foreground">
+              <p className="select-text m-0 font-mono text-xs wrap-anywhere text-muted-foreground">
                 {item.id}
               </p>
             </article>
@@ -783,7 +863,7 @@ export function GrantPanel({
         <div>
           <Button
             variant="secondary"
-            disabled={blocked}
+            disabled={blocked || editing}
             onClick={() =>
               void run((actions, epoch) => read(actions, epoch, next))
             }
