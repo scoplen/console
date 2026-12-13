@@ -111,6 +111,25 @@ Dismissal, locking or reloading loses the in-memory password. Review the
 current invitations and explicitly revoke the selected pending invitation
 before replacing it. An uncertain revocation requires **Refresh view**.
 
+### Team members
+
+Open **Members** and choose **Edit** to read the latest roles and status.
+Only a current Owner can change an Owner or grant that role. At least one
+active Owner must remain. Suspension, removal and leaving the team withdraw
+the member's Grants and add their unexpired team certificates to the KRL.
+Reactivation or rejoining leaves those Grants withdrawn and certificates
+revoked. Removed members need a new invitation.
+
+Choose **Remove**, check the username and team, then choose **Remove member**.
+If the member has changed or the reply is missing, choose **Refresh view**
+and review the directory before making another change. The Console never
+repeats the edit or removal automatically.
+
+To leave a team without opening the directory, choose **Team settings** and
+then **Leave team**. An unconfirmed change to your own membership clears
+the selection. Choose **Refresh** near **Current team** to check which teams
+you can access now.
+
 ### Team audit
 
 Select a team and open **Audit** with an account that has permission to read

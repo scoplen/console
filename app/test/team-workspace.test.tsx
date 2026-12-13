@@ -135,6 +135,167 @@ it("removes setup actions when a fresh membership no longer has an administrativ
   expect(transport.request.mock.calls.every(([method]) => method === "GET")).toBe(true);
 });
 
+it("reviews the latest member and blocks a conflicting edit until an explicit refresh", async () => {
+  const { transport, other, team } = await mount();
+  const bob = (await other.members(team)).items[1]!;
+  click("Members");
+  await screen.findByRole("button", { name: "Edit bob" });
+  const current = await other.updateMember(team, bob, { roles: ["approver"], status: "suspended" });
+  click("Edit bob");
+  expect((await screen.findByLabelText("Status") as HTMLSelectElement).value).toBe("suspended");
+  expect((screen.getByLabelText("Member") as HTMLInputElement).checked).toBe(false);
+  expect(screen.queryByRole("button", { name: "Refresh view" })).toBeNull();
+  await other.updateMember(team, current, { roles: ["member"], status: "active" });
+  fireEvent.click(screen.getByLabelText("Member"));
+  click("Save membership");
+  await screen.findByText(/Choose Refresh view/);
+  expect(screen.queryByLabelText("Status")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Edit bob" })).toBeNull();
+  click("Refresh view");
+  await screen.findByRole("button", { name: "Edit bob" });
+  click("Edit bob");
+  expect((await screen.findByLabelText("Status") as HTMLSelectElement).value).toBe("active");
+  const writes = transport.request.mock.calls.filter(([method]) => method === "PATCH");
+  expect(writes).toHaveLength(1);
+  expect(writes[0]![2]?.etag).toBe(current.etag);
+});
+
+it("distinguishes native suspension from reactivation before saving", async () => {
+  const { transport } = await mount();
+  click("Members");
+  fireEvent.click(await screen.findByRole("button", { name: "Edit bob" }));
+  const status = await screen.findByLabelText("Status");
+  fireEvent.change(status, { target: { value: "suspended" } });
+  const warning = screen.getByText(/withdraws this member’s Grants/);
+  expect(warning.textContent).toMatch(/KRL.*RevokedKeys.*direct.*Gateway/);
+  expect(transport.request.mock.calls.every(([method]) => method === "GET")).toBe(true);
+  click("Save membership");
+  await screen.findByText("Membership updated.");
+  click("Edit bob");
+  fireEvent.change(await screen.findByLabelText("Status"), { target: { value: "active" } });
+  expect(screen.getByText(/does not restore withdrawn Grants or revoked certificates/)).toBeTruthy();
+  expect(transport.request.mock.calls.filter(([method]) => method === "PATCH")).toHaveLength(1);
+});
+
+it("requires review after a lost member removal without resubmitting or reactivating", async () => {
+  const { transport } = await mount();
+  click("Members");
+  fireEvent.click(await screen.findByRole("button", { name: "Remove bob" }));
+  const removal = await screen.findByText(/Remove bob from Core Infrastructure/);
+  expect(removal.textContent).toMatch(/Grants.*KRL.*RevokedKeys.*direct.*Gateway/s);
+  within(screen.getByRole("dialog")).getByRole("region").scrollTop = 120;
+  click("Cancel");
+  expect(transport.request.mock.calls.every(([method]) => method === "GET")).toBe(true);
+  click("Remove bob");
+  const dialog = await screen.findByRole("dialog");
+  expect(within(dialog).getByRole("region").scrollTop).toBe(0);
+  const request = transport.request.getMockImplementation()!;
+  transport.request.mockImplementationOnce(async (...args) => {
+    await request(...args);
+    throw new RequestFailure("response_lost", 0, true);
+  });
+  confirm("Remove member");
+  await screen.findByText(/Choose Refresh view/);
+  expect(screen.queryByRole("button", { name: "Remove bob" })).toBeNull();
+  click("Refresh view");
+  await screen.findByText("Removed");
+  expect(button("Edit bob").hasAttribute("disabled")).toBe(true);
+  expect(button("Remove bob").hasAttribute("disabled")).toBe(true);
+  expect(transport.request.mock.calls.filter(([method]) => method === "DELETE")).toHaveLength(1);
+});
+
+it("rejects a changed login between member review and submission", async () => {
+  const { transport } = await mount();
+  click("Members");
+  fireEvent.click(await screen.findByRole("button", { name: "Edit bob" }));
+  await screen.findByLabelText("Status");
+  transport.sessionGeneration = (transport.sessionGeneration ?? 0) + 1;
+  click("Save membership");
+  await screen.findByText(/Choose Refresh view/);
+  expect(screen.queryByLabelText("Status")).toBeNull();
+  expect(transport.request.mock.calls.every(([method]) => method === "GET")).toBe(true);
+});
+
+it.each(["Remove bob", "Leave team"])("drops a late %s response after the login changes", async (action) => {
+  const { transport } = await mount();
+  click(action === "Leave team" ? "Team settings" : "Members");
+  const selected = await screen.findByRole("button", { name: action });
+  await waitFor(() => expect(selected.hasAttribute("disabled")).toBe(false));
+  fireEvent.click(selected);
+  await screen.findByRole("dialog");
+  transport.request.mockImplementationOnce(async () => {
+    transport.sessionGeneration = (transport.sessionGeneration ?? 0) + 1;
+    return { value: undefined, etag: null };
+  });
+  confirm(action === "Leave team" ? "Leave team" : "Remove member");
+  await screen.findByText(/session could not be verified/);
+  expect(screen.queryByText("Member removed from this team.")).toBeNull();
+  expect(screen.queryByText("You left this team.")).toBeNull();
+  expect(screen.queryByRole("button", { name: action })).toBeNull();
+  expect(transport.request.mock.calls.filter(([method]) => method === "DELETE")).toHaveLength(1);
+});
+
+it("uses the fresh caller role to block changing or assigning an Owner", async () => {
+  const { transport, other, team } = await mount();
+  const org = await other.organization(team);
+  const membership = { ...org.data.membership, roles: ["administrator"] };
+  transport.request.mockResolvedValueOnce({
+    value: { ...org, data: { ...org.data, membership } }, etag: org.etag,
+  });
+  click("Members");
+  await screen.findByRole("button", { name: "Edit bob" });
+  expect(button("Edit alice").hasAttribute("disabled")).toBe(true);
+  expect(button("Remove alice").hasAttribute("disabled")).toBe(true);
+  click("Edit bob");
+  expect((await screen.findByLabelText("Owner") as HTMLInputElement).disabled).toBe(true);
+  expect(transport.request.mock.calls.every(([method]) => method === "GET")).toBe(true);
+});
+
+it("clears the selected team and reloads memberships after changing the current caller", async () => {
+  const { team, other } = await mount();
+  const bob = (await other.members(team)).items[1]!;
+  await other.updateMember(team, bob, { roles: ["owner"], status: "active" });
+  click("Members");
+  fireEvent.click(await screen.findByRole("button", { name: "Edit alice" }));
+  fireEvent.click(await screen.findByLabelText("Owner"));
+  click("Save membership");
+  await screen.findByText("Membership updated.");
+  expect(screen.queryByRole("button", { name: "Edit bob" })).toBeNull();
+  const selector = screen.getByRole("button", { name: /Current team/ });
+  fireEvent.keyDown(selector, { key: "ArrowDown" });
+  expect(screen.getByRole("option", { name: /Core Infrastructure/ }).textContent).not.toContain("Owner");
+});
+
+it("uses the caller projection for self-leave and drops stale team access after a lost response", async () => {
+  const { team, other, transport } = await mount();
+  const org = await other.organization(team);
+  const version = '"caller-projection"';
+  transport.request.mockResolvedValueOnce({ value: { ...org, etag: version }, etag: version });
+  click("Team settings");
+  await screen.findByLabelText("Auth instance issuer URL");
+  await waitFor(() => expect(button("Leave team").hasAttribute("disabled")).toBe(false));
+  click("Leave team");
+  expect((await screen.findByRole("dialog")).textContent).toMatch(/Grants.*KRL.*RevokedKeys.*direct.*Gateway/s);
+  transport.request.mockRejectedValueOnce(new RequestFailure("response_lost", 0, true));
+  confirm("Leave team");
+  await screen.findByText(/outcome is unconfirmed/);
+  expect(screen.queryByRole("button", { name: "Leave team" })).toBeNull();
+  expect(screen.queryByLabelText("Auth instance issuer URL")).toBeNull();
+  const selector = screen.getByRole("button", { name: /Current team/ });
+  fireEvent.keyDown(selector, { key: "ArrowDown" });
+  expect(screen.queryByRole("option", { name: /Core Infrastructure/ })).toBeNull();
+  fireEvent.keyDown(screen.getByRole("listbox"), { key: "Escape" });
+  click("Refresh");
+  await waitFor(() => expect(selector.hasAttribute("disabled")).toBe(false));
+  fireEvent.keyDown(selector, { key: "ArrowDown" });
+  expect(screen.getByRole("option", { name: /Core Infrastructure/ })).toBeTruthy();
+  const writes = transport.request.mock.calls.filter(([method]) => method === "DELETE");
+  expect(writes).toEqual([[
+    "DELETE", `/api/v1/orgs/${team}/members/${org.data.membership.id}`,
+    { success: 204, etag: version },
+  ]]);
+});
+
 async function openSettings() {
   const fixture = await mount();
   click("Team settings");

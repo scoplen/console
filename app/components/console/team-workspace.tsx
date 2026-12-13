@@ -186,6 +186,7 @@ export function TeamWorkspace({
   const [catalog, setCatalog] = useState<Catalog>(emptyCatalog);
   const [next, setNext] = useState<string | null>(null);
   const [members, setMembers] = useState<TeamMemberResource[]>([]);
+  const membersLogin = useRef<number | undefined>(undefined);
   const [invitations, setInvitations] = useState<TeamInvitationResource[]>([]);
   const [busy, setBusy] = useState(true);
   const [notice, setNotice] = useState("");
@@ -501,13 +502,27 @@ export function TeamWorkspace({
         throw error;
       }
     } else if (target === "members") {
-      if (!append) setMembers([]);
-      const page = await api.members(selected.id, cursor);
-      if (mounted.current) {
-        setMembers((items) =>
-          append ? [...items, ...page.items] : page.items,
+      const login = api.transport.sessionGeneration;
+      try {
+        if (!append) {
+          setMembers([]);
+          setNext(null);
+          const current = await api.organization(selected.id);
+          if (!mounted.current || login !== api.transport.sessionGeneration) return;
+          setTeam(current);
+          setTeams((items) => items.map((item) => item.id === current.id ? current : item));
+        } else if (membersLogin.current !== login) throw new RequestFailure("sign_in_required");
+        const page = await api.members(selected.id, cursor);
+        if (!mounted.current || login !== api.transport.sessionGeneration) return;
+        membersLogin.current = login;
+        setResourceReview((current) =>
+          current === `${selected.id}/members` ? undefined : current,
         );
+        setMembers((items) => append ? [...items, ...page.items] : page.items);
         setNext(page.next_cursor);
+      } catch (error) {
+        requireResourceReview("members");
+        throw error;
       }
     } else if (target === "invitations") {
       if (!append) setInvitations([]);
@@ -813,6 +828,64 @@ export function TeamWorkspace({
         "资源已保存。每次使用仍需通过服务器的当前权限检查。",
       ),
     );
+  }
+
+  async function editMember(item: TeamMemberResource) {
+    if (!team || disabled || pending.current || needsRefresh) return;
+    await run(async () => {
+      try {
+        const login = membersLogin.current;
+        if (login !== api.transport.sessionGeneration) throw new RequestFailure("sign_in_required");
+        const current = await api.member(team.id, item);
+        if (!mounted.current || login !== api.transport.sessionGeneration) return;
+        if (current.data.status === "removed")
+          throw new RequestFailure("organization.not_found", 404);
+        if (!owner && current.data.roles.includes("owner"))
+          throw new RequestFailure("policy.denied", 403);
+        setMembers((items) => items.map((m) => m.id === current.id ? current : m));
+        setMemberEdit(current);
+        setMemberRoles(current.data.roles);
+        setMemberStatus(current.data.status);
+      } catch (error) {
+        requireResourceReview("members");
+        throw error;
+      }
+    });
+  }
+
+  async function changeMember(item: TeamMemberResource, action: "save" | "remove") {
+    if (!team || disabled || pending.current || needsRefresh ||
+      item.data.status === "removed" || (!owner && item.data.roles.includes("owner"))) return;
+    const login = membersLogin.current;
+    if (action === "save") {
+      if (!memberRoles.length || (!owner && memberRoles.includes("owner")) || !(await guardLeave())) return;
+    } else {
+      const question = t(
+        `Remove ${item.data.username} from ${team.data.name}? Personal data, other teams and existing copies remain.`,
+        `要将 ${item.data.username} 移出团队“${team.data.name}”吗？个人数据、其他团队及已有副本将保留。`,
+      );
+      if (!(await confirm(
+        `${question}\n\n${memberRevocation} ${restoreLimits}\n\n${sshAccess}`,
+        t("Remove member", "移除成员"),
+      ))) return;
+    }
+    if (!mounted.current) return;
+    const self = item.data.account_id === api.accountId;
+    await run(async () => {
+      await mutateResource(self ? "self" : "members", async () => {
+        if (login !== api.transport.sessionGeneration) throw new RequestFailure("session_changed");
+        if (action === "remove") await api.removeMember(team.id, item);
+        else await api.updateMember(team.id, item, { roles: memberRoles, status: memberStatus });
+      });
+      if (!mounted.current || login !== api.transport.sessionGeneration) return;
+      setMemberEdit(undefined);
+      if (self) {
+        forgetMembership();
+        await discover();
+      } else await load("members");
+    }, action === "save"
+      ? t("Membership updated.", "成员资格已更新。")
+      : t("Member removed from this team.", "成员已从此团队移除。"));
   }
 
   const needsRefresh = Boolean(team && resourceReview === `${team.id}/${section}`);
@@ -1566,7 +1639,7 @@ export function TeamWorkspace({
                 <div className="flex flex-col gap-5">
                   <Card className="scoplen-rise">
                     <CardHeader>
-                      <CardTitle className="flex items-center gap-2.5">
+                      <CardTitle as="h2" className="flex items-center gap-2.5 wrap-anywhere">
                         <HostEgg seed={memberEdit.id} size="1.5rem" active />
                         <span>{memberEdit.data.username}</span>
                       </CardTitle>
@@ -1575,19 +1648,7 @@ export function TeamWorkspace({
                       <form
                         onSubmit={(event) => {
                           event.preventDefault();
-                          if (pending.current) return;
-                          const current = memberEdit;
-                          void run(
-                            async () => {
-                              await api.updateMember(team.id, current, {
-                                roles: memberRoles,
-                                status: memberStatus,
-                              });
-                              setMemberEdit(undefined);
-                              await load("members");
-                            },
-                            t("Membership updated.", "成员资格已更新。"),
-                          );
+                          void changeMember(memberEdit, "save");
                         }}
                       >
                         <FieldGroup>
@@ -1622,6 +1683,16 @@ export function TeamWorkspace({
                               "仅所有者可以更改所有者。必须保留至少一名有效所有者。已移除的成员需要新邀请。",
                             )}
                           </p>
+                          {memberStatus !== memberEdit.data.status ? (
+                            <p role="status" className="m-0 text-sm wrap-anywhere">
+                              {memberStatus === "suspended" ? (
+                                <>
+                                  {memberRevocation} {restoreLimits}
+                                  <span className="mt-2 block">{sshAccess}</span>
+                                </>
+                              ) : restoreLimits}
+                            </p>
+                          ) : null}
                           <div className="flex flex-wrap gap-2">
                             <Button
                               type="submit"
@@ -1637,7 +1708,11 @@ export function TeamWorkspace({
                             <Button
                               variant="secondary"
                               disabled={disabled}
-                              onClick={() => setMemberEdit(undefined)}
+                              onClick={async () => {
+                                if (!(await guardLeave())) return;
+                                setMemberEdit(undefined);
+                                heading.current?.focus();
+                              }}
                             >
                               {t("Cancel", "取消")}
                             </Button>
@@ -1682,7 +1757,7 @@ export function TeamWorkspace({
                         key={item.id}
                         className="ui-surface flex flex-wrap items-center justify-between gap-4 px-4 py-3"
                       >
-                        <div className="flex min-w-0 flex-1 items-center gap-3">
+                        <div className="flex min-w-0 grow basis-64 items-center gap-3 wrap-anywhere">
                           <HostEgg
                             seed={item.id}
                             size="1.5rem"
@@ -1716,61 +1791,30 @@ export function TeamWorkspace({
                           <Button
                             variant="secondary"
                             size="sm"
+                            aria-label={t(`Edit ${item.data.username}`, `编辑 ${item.data.username}`)}
                             disabled={
                               disabled ||
                               Boolean(pending.current) ||
+                              needsRefresh ||
+                              (!owner && item.data.roles.includes("owner")) ||
                               item.data.status === "removed"
                             }
-                            onClick={() => {
-                              setMemberEdit(item);
-                              setMemberRoles(item.data.roles);
-                              setMemberStatus(
-                                item.data.status === "suspended"
-                                  ? "suspended"
-                                  : "active",
-                              );
-                            }}
+                            onClick={() => void editMember(item)}
                           >
                             {t("Edit", "编辑")}
                           </Button>
                           <Button
                             variant="destructive"
                             size="sm"
+                            aria-label={t(`Remove ${item.data.username}`, `移除 ${item.data.username}`)}
                             disabled={
                               disabled ||
                               Boolean(pending.current) ||
+                              needsRefresh ||
+                              (!owner && item.data.roles.includes("owner")) ||
                               item.data.status === "removed"
                             }
-                            onClick={() =>
-                              void (async () => {
-                                if (pending.current) return;
-                                if (
-                                  await confirm(
-                                    t(
-                                      "Remove this member from this team? Personal data, other teams and existing plaintext copies remain. Already issued direct certificates retain their actual validity.",
-                                      "要将此成员移出团队吗？个人数据、其他团队及已有明文副本将保留。已颁发的直连证书在实际有效期内仍有效。",
-                                    ),
-                                  )
-                                )
-                                  await run(
-                                    async () => {
-                                      await api.removeMember(team.id, item);
-                                      if (
-                                        item.data.account_id === api.accountId
-                                      ) {
-                                        setTeam(undefined);
-                                        setCatalog(emptyCatalog());
-                                        setMembers([]);
-                                      } else await load("members");
-                                      await discover();
-                                    },
-                                    t(
-                                      "Member removed from this team.",
-                                      "成员已从此团队移除。",
-                                    ),
-                                  );
-                              })()
-                            }
+                            onClick={() => void changeMember(item, "remove")}
                           >
                             {t("Remove", "移除")}
                           </Button>
