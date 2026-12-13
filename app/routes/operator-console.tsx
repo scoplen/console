@@ -1,49 +1,50 @@
 // SPDX-License-Identifier: Apache-2.0
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { OperatorView } from "~/components/console/operator-view";
 import { clearBootSetupToken, getBootEntry } from "~/lib/boot-entry";
+import { useLocale } from "~/lib/locale";
 import { OperatorClient } from "~/lib/protocol/operator";
 
 export default function OperatorConsoleRoute() {
-  const [ready, setReady] = useState(false);
-
-  useEffect(() => {
-    setReady(true);
-  }, []);
-
-  const entry = useMemo(() => {
-    if (!ready) return { kind: "operator" as const, invalidLink: false };
-    return getBootEntry();
-  }, [ready]);
-
-  const client = useMemo(() => {
+  const { t } = useLocale();
+  const [{ client, invalidLink }] = useState(() => {
+    const entry = getBootEntry();
     const origin =
       typeof window !== "undefined"
         ? window.location.origin
         : "https://console.scoplen.internal";
     const setupToken =
       entry.kind === "operator" ? entry.setupToken : undefined;
-    const instance = new OperatorClient(origin, setupToken);
-    if (ready) clearBootSetupToken();
-    return instance;
-  }, [ready, entry]);
+    return {
+      client: new OperatorClient(origin, setupToken),
+      invalidLink: entry.invalidLink,
+    };
+  });
+
+  useEffect(clearBootSetupToken, []);
 
   const unavailable =
-    !ready || typeof window === "undefined"
+    typeof window === "undefined"
       ? undefined
       : window.location.protocol !== "https:"
-        ? "Open this console at its configured HTTPS address. Passkeys and session credentials require HTTPS."
+        ? t(
+            "Open the configured HTTPS address for this console. Passkeys and sessions require HTTPS.",
+            "请通过控制台配置的 HTTPS 地址访问。通行密钥和会话均需要 HTTPS。",
+          )
         : !window.isSecureContext ||
             !window.PublicKeyCredential ||
             !crypto.subtle ||
             !navigator.locks
-          ? "This browser does not support the passkey and browser-key features required by this console. Use a current browser over HTTPS."
+          ? t(
+              "Use a current browser with passkey and browser-key support over HTTPS.",
+              "请使用支持通行密钥和浏览器密钥的新版浏览器，通过 HTTPS 访问。",
+            )
           : undefined;
 
   return (
     <OperatorView
       client={client}
-      invalidLink={entry.invalidLink}
+      invalidLink={invalidLink}
       unavailable={unavailable}
     />
   );

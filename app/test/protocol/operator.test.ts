@@ -505,6 +505,27 @@ test("known logout rollback and authentication denial never claim success or dis
   }
 });
 
+test("a later denial cannot resolve an earlier lost sign-out reply", async () => {
+  let attempts = 0;
+  mock.method(globalThis, "fetch", async (url: string) => {
+    if (url.endsWith("login/options")) return response(loginOptions);
+    if (url.endsWith("login/finish")) return response(token);
+    assert.ok(url.endsWith("/logout"));
+    if (++attempts === 1) throw new TypeError("response lost");
+    return response({
+      status: 401, code: "auth.authentication_required", changed: false, retryable: false,
+    }, 401);
+  });
+  const client = new OperatorClient(origin);
+  await client.signIn();
+  await assert.rejects(client.signOut(), failure("logout", true));
+  await assert.rejects(client.signOut(), failure("logout", false));
+  assert.equal(client.logoutState, "uncertain");
+  assert.equal(attempts, 2);
+  client.lock();
+  assert.equal(client.logoutState, "idle");
+});
+
 test("expiry ends an uncertain logout retry without refresh or cookie fallback", async () => {
   let now = 1_800_000_000_000;
   mock.method(Date, "now", () => now);
@@ -549,6 +570,37 @@ test("local Lock fences a late login response and permits a later independent si
   await assert.rejects(first, failure("login", false));
   await later;
   await client.signOut();
+});
+
+test("local Lock releases an unread logout response without restoring the old session", async () => {
+  const waiting = deferred<void>();
+  const late = deferred<Response>();
+  let cancelled = false;
+  mock.method(globalThis, "fetch", async (url: string) => {
+    if (url.endsWith("login/options")) return response(loginOptions);
+    if (url.endsWith("login/finish")) return response(token);
+    assert.ok(url.endsWith("/logout"));
+    waiting.resolve();
+    return late.promise;
+  });
+  const client = new OperatorClient(origin);
+  await client.signIn();
+  const logout = client.signOut();
+  await waiting.promise;
+  client.lock();
+  late.resolve(
+    new Response(
+      new ReadableStream({
+        cancel() {
+          cancelled = true;
+        },
+      }),
+    ),
+  );
+  await assert.rejects(logout, { code: "session_changed" });
+  assert.equal(cancelled, true);
+  assert.equal(client.logoutState, "idle");
+  await assert.rejects(client.signOut(), { code: "sign_in_required" });
 });
 
 test("logout refresh completes once and confirmed sign out fences queued older actions", async () => {

@@ -47,6 +47,21 @@ lock the tab to clear local access. If the server limits attempts, wait
 until **Sign in** or **Retry sign out** is available. Neither action runs
 automatically.
 
+### Operator setup and sign out
+
+Open the server's setup link in a supported HTTPS browser. The Console
+removes the setup fragment before routing. Create the passkey and then
+sign in with it. A reload requires signing in again. If registration was
+interrupted, try signing in before returning to setup.
+
+**Sign out** asks the server to revoke only this Operator session.
+The Console reports success once the server confirms revocation.
+If the result is uncertain, keep this tab open and choose **Retry sign out**
+when the wait ends. Retries use the original access credentials with a new
+proof and never run automatically. **Lock this tab** removes local access
+immediately, even while sign out is pending. It does not confirm server
+revocation. Use it if the retry window expires.
+
 The in-tree Server Console currently has the D-174 Device sign-in proof and D-175
 certificate-governance controls. Their adoption in this frontend remains part of the
 migration.

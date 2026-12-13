@@ -223,7 +223,12 @@ export class OperatorClient {
         operation !== "options",
       );
     }
-    this.#assertCurrent(operation, generation);
+    try {
+      this.#assertCurrent(operation, generation);
+    } catch (error) {
+      await result.body?.cancel().catch(() => undefined);
+      throw error;
+    }
     const expectedType =
       result.status === success
         ? "application/json"
@@ -511,6 +516,7 @@ export class OperatorClient {
         : await this.#accessToken("logout");
       if (!token || Date.now() >= this.#expiresAt)
         throw new ConsoleFailure("logout", "logout_expired");
+      const unresolved = this.#logoutState === "uncertain";
       this.#logoutAttempted = true;
       this.#logoutState = "pending";
       try {
@@ -532,7 +538,7 @@ export class OperatorClient {
       } catch (error) {
         if (this.#activeGeneration === this.#generation)
           this.#logoutState =
-            error instanceof ConsoleFailure && error.uncertain
+            unresolved || !(error instanceof ConsoleFailure) || error.uncertain
               ? "uncertain"
               : "failed";
         throw error;
