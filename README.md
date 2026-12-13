@@ -74,6 +74,27 @@ return focus to **Menu**. On wider screens the team selector stays in place
 while you scroll through the navigation.
 
 Owners and administrators can open **Team settings** to review **Optional
+team setup**. Go to **Invite teammates** to review invitations, or **Set up
+EvenRel sign-in** to reach the connection settings. Only an owner can
+activate the connection. Coordinate host agent installation with the host
+administrator. Direct SSH needs no agent.
+
+Hide an individual step or the whole checklist. Use **Show all steps** or
+**Show checklist** to restore it. These choices stay in this tab for the
+current team membership and sign-in. They do not change team configuration.
+
+To rename the selected team, open **Team settings**. Use 1 to 128 UTF-8
+bytes with no leading or trailing whitespace. After a conflict or an
+unconfirmed save, choose **Refresh view** and check the current name before
+editing again. A matching name cannot prove an earlier save succeeded.
+
+Only an Owner can choose **Dissolve team**. Review the team name in the
+confirmation. If the result is unclear, keep this tab and sign-in open.
+**Confirm original operation** sends the original request and version
+within its 24-hour window. Discarding confirmation clears the selection.
+Refresh the team list to see your current memberships. Dissolution revokes
+all unexpired certificates issued by the team CA and ends access to its
+key revocation list (KRL). Remove trust in that CA on every Host separately.
 
 ### Team invitations
 

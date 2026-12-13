@@ -64,6 +64,8 @@ import { MemberLinkPanel } from "./member-link-panel";
 import { ResourceEditor, RoleOptions } from "./resource-editor";
 import { SimpleRuleEditor } from "./rule-editor";
 import { SnippetPanel, type SnippetHandle } from "./snippets-panel";
+import { useSshAccessNotice } from "./ssh-access-notice";
+import { TeamSetupChecklist, type SetupStep } from "./team-setup-checklist";
 
 type Section =
   | CollectionKind
@@ -101,7 +103,10 @@ interface PendingReceipt {
   label: string;
   id: string;
   deadline: number;
+  api: TeamApi;
+  generation: number | undefined;
   run: () => Promise<void>;
+  onDiscard?: () => void;
 }
 
 function resourceName(item: AnyResource): string {
@@ -160,6 +165,15 @@ export function TeamWorkspace({
 }) {
   const { t, language } = useLocale();
   const { confirm, dialog } = useConfirmation();
+  const sshAccess = useSshAccessNotice();
+  const memberRevocation = t(
+    "The team withdraws this member’s Grants, stops issuing certificates to them and adds their unexpired certificates to its key revocation list (KRL).",
+    "团队将撤回此成员的授权，停止向其签发证书，并将其未到期的证书加入团队密钥撤销列表（KRL）。",
+  );
+  const restoreLimits = t(
+    "Reactivation or rejoining does not restore withdrawn Grants or revoked certificates.",
+    "重新启用或重新加入团队都不会恢复已撤回的授权或已撤销的证书。",
+  );
   const [profile, setProfile] = useState<AccountProfile | undefined>(undefined);
   const [teams, setTeams] = useState<OrganizationResource[]>([]);
   const [teamNext, setTeamNext] = useState<string | null>(null);
@@ -195,8 +209,13 @@ export function TeamWorkspace({
   const [requestBusy, setRequestBusy] = useState(false);
   const [issuerBusy, setIssuerBusy] = useState(false);
   const [linkBusy, setLinkBusy] = useState(false);
-  const [reviewedSettingsTeam, setReviewedSettingsTeam] = useState<string>();
+  const [reviewedSettingsTeam, setReviewedSettingsTeam] = useState<{
+    id: string;
+    login: number | undefined;
+  }>();
+  const [hiddenSetup, setHiddenSetup] = useState<Record<string, SetupStep[]>>({});
   const [importReviewRequired, setImportReviewRequired] = useState(false);
+  const [resourceReview, setResourceReview] = useState<string>();
   const [pendingVersion, setPendingVersion] = useState(0);
   const [dependencyWarning, setDependencyWarning] = useState(false);
   const [dependencyNext, setDependencyNext] = useState<
@@ -276,6 +295,10 @@ export function TeamWorkspace({
     if (editor || memberEdit || createTeam || inviteForm)
       heading.current?.focus();
   }, [editor, memberEdit, createTeam, inviteForm]);
+
+  useEffect(() => {
+    if (pendingVersion && !pending.current) heading.current?.focus();
+  }, [pendingVersion]);
 
   useEffect(() => {
     mounted.current = true;
@@ -457,11 +480,16 @@ export function TeamWorkspace({
       return;
     const cursor = append ? (next ?? undefined) : undefined;
     if (target === "settings") {
+      const login = api.transport.sessionGeneration;
       try {
         const current = await api.organization(selected.id);
-        if (mounted.current) {
+        if (mounted.current && login === api.transport.sessionGeneration) {
           setTeam(current);
-          setReviewedSettingsTeam(current.id);
+          setTeams((items) => items.map((item) => item.id === current.id ? current : item));
+          setReviewedSettingsTeam({ id: current.id, login });
+          setResourceReview((stale) =>
+            stale === `${current.id}/settings` ? undefined : stale,
+          );
         }
       } catch (error) {
         if (
@@ -485,6 +513,10 @@ export function TeamWorkspace({
       if (!append) setInvitations([]);
       const page = await api.invitations(selected.id, cursor);
       if (mounted.current) {
+        if (!append)
+          setResourceReview((current) =>
+            current === `${selected.id}/${target}` ? undefined : current,
+          );
         setInvitations((items) =>
           append ? [...items, ...page.items] : page.items,
         );
@@ -495,6 +527,10 @@ export function TeamWorkspace({
       const page = await api.list(selected.id, target, cursor);
       if (mounted.current) {
         if (target === "hosts" && !append) setImportReviewRequired(false);
+        if (!append)
+          setResourceReview((current) =>
+            current === `${selected.id}/${target}` ? undefined : current,
+          );
         setCatalog((items) => ({
           ...items,
           [target]: append ? [...items[target], ...page.items] : page.items,
@@ -528,8 +564,15 @@ export function TeamWorkspace({
     if (pending.current) return;
     if (!(await guardLeave())) return;
     const selected = teams.find((value) => value.id === id);
+    showTeam(selected);
+    if (selected) await run(() => load("hosts", selected));
+  }
+
+  function showTeam(selected?: OrganizationResource) {
+    setMenuOpen(false);
     setCreateTeam(false);
     setTeam(selected);
+    setReviewedSettingsTeam(undefined);
     setCatalog(emptyCatalog());
     setMembers([]);
     setInvitations([]);
@@ -538,7 +581,57 @@ export function TeamWorkspace({
     setSection("hosts");
     setInviteForm(false);
     setNext(null);
-    if (selected) await run(() => load("hosts", selected));
+  }
+
+  function requireResourceReview(kind: CollectionKind | "invitations" | "members" | "settings") {
+    if (!mounted.current || !team) return;
+    setResourceReview(`${team.id}/${kind}`);
+    if (kind === "settings") return;
+    setEditor(undefined);
+    setNext(null);
+    if (kind === "invitations") {
+      setInvitations([]);
+      setInviteForm(false);
+    } else if (kind === "members") {
+      setMembers([]);
+      setMemberEdit(undefined);
+    } else setCatalog((items) => ({ ...items, [kind]: [] }));
+  }
+
+  function forgetMembership() {
+    if (!mounted.current || !team) return;
+    showTeam();
+    setTeams((items) => items.filter((current) => current.id !== team.id));
+  }
+
+  async function mutateResource(
+    kind: CollectionKind | "invitations" | "members" | "self" | "settings",
+    change: () => Promise<unknown>,
+  ) {
+    const login = api.transport.sessionGeneration;
+    try {
+      if (kind === "settings" && reviewedSettingsTeam?.login !== login)
+        throw new RequestFailure("session_changed");
+      await change();
+      if (login !== api.transport.sessionGeneration)
+        throw new RequestFailure("session_changed", 0, true);
+    } catch (error) {
+      if (
+        !(error instanceof RequestFailure) ||
+        error.changed ||
+        [401, 403, 404, 412].includes(error.status) ||
+        error.code === "session_changed"
+      ) {
+        if (kind === "self") forgetMembership();
+        else {
+          if (kind === "settings" && error instanceof RequestFailure &&
+            [401, 403, 404].includes(error.status))
+            setReviewedSettingsTeam(undefined);
+          requireResourceReview(kind);
+        }
+      }
+      throw error;
+    }
   }
 
   async function prepareEditor(
@@ -639,14 +732,14 @@ export function TeamWorkspace({
     const operation = pending.current;
     if (!operation || operation.deadline <= Date.now())
       throw new Error("original_receipt_expired");
+    if (operation.api !== api || operation.generation !== api.transport.sessionGeneration)
+      throw new RequestFailure("sign_in_required");
     await operation.run();
-    if (mounted.current && pending.current === operation) {
-      pending.current = undefined;
-      setPendingVersion((value) => value + 1);
-    }
+    if (mounted.current && operation.generation !== api.transport.sessionGeneration)
+      throw new RequestFailure("sign_in_required");
   }
 
-  function confirmReceipt() {
+  function clearReceipt() {
     pending.current = undefined;
     if (mounted.current) setPendingVersion((value) => value + 1);
   }
@@ -655,16 +748,34 @@ export function TeamWorkspace({
     label: string,
     id: string,
     action: () => Promise<void>,
+    onDiscard?: () => void,
   ) {
     if (pending.current) throw new Error("original_operation_pending");
     pending.current = {
       label,
       id,
       deadline: Date.now() + 86_400_000,
+      api,
+      generation: api.transport.sessionGeneration,
       run: action,
+      onDiscard,
     };
     setPendingVersion((value) => value + 1);
-    await attemptPending();
+    try {
+      await attemptPending();
+    } catch (error) {
+      // A definite initial refusal can release the draft. A later refusal cannot
+      // establish what happened during a previously uncertain request.
+      if (
+        pending.current &&
+        error instanceof RequestFailure &&
+        !error.changed &&
+        !error.retryable &&
+        error.code !== "session_changed"
+      )
+        clearReceipt();
+      throw error;
+    }
   }
 
   async function save(fields: AnyFields) {
@@ -682,7 +793,7 @@ export function TeamWorkspace({
             edit.original,
             creation,
           );
-          if (creation) confirmReceipt();
+          if (creation) clearReceipt();
           if (mounted.current) setEditor(undefined);
           await load(edit.kind, selected);
         };
@@ -704,10 +815,19 @@ export function TeamWorkspace({
     );
   }
 
+  const needsRefresh = Boolean(team && resourceReview === `${team.id}/${section}`);
   const sectionItems: AnyResource[] = kinds.includes(section as CollectionKind)
     ? catalog[section as CollectionKind]
     : [];
   const owner = Boolean(team?.data.membership.roles.includes("owner"));
+  const settingsCurrent = team && reviewedSettingsTeam?.id === team.id &&
+    reviewedSettingsTeam.login === api.transport.sessionGeneration && !session.blocked && !session.expired;
+  const settingsDisabled = disabled || !settingsCurrent || needsRefresh || Boolean(pending.current);
+  const setupContext =
+    profile && settingsCurrent &&
+    (owner || team.data.membership.roles.includes("administrator"))
+      ? `${profile.id}:${team.id}:${team.data.membership.id}:${api.transport.sessionGeneration}`
+      : undefined;
   const catalogAssets = kinds
     .filter((kind) => !["groups", "policies"].includes(kind))
     .flatMap((kind) =>
@@ -973,6 +1093,7 @@ export function TeamWorkspace({
                 section !== "requests" &&
                 section !== "snippets" &&
                 !editor &&
+                !memberEdit &&
                 !csvImport &&
                 !createTeam ? (
                   <Button
@@ -995,7 +1116,7 @@ export function TeamWorkspace({
                   <Button
                     variant="primary"
                     size="sm"
-                    disabled={disabled || Boolean(pending.current)}
+                    disabled={disabled || Boolean(pending.current) || needsRefresh}
                     onClick={() =>
                       void prepareEditor(section as CollectionKind)
                     }
@@ -1032,6 +1153,7 @@ export function TeamWorkspace({
                       disabled ||
                       Boolean(pending.current) ||
                       importReviewRequired ||
+                      needsRefresh ||
                       failure !== undefined
                     }
                     onClick={() => {
@@ -1052,7 +1174,7 @@ export function TeamWorkspace({
                   <Button
                     variant="primary"
                     size="sm"
-                    disabled={disabled || Boolean(pending.current)}
+                    disabled={disabled || Boolean(pending.current) || needsRefresh}
                     onClick={() => setInviteForm(true)}
                   >
                     <UserPlus aria-hidden="true" className="size-3.5" />
@@ -1074,6 +1196,17 @@ export function TeamWorkspace({
               <Alert variant="destructive" role="alert" className="text-foreground">
                 <AlertDescription className="select-text wrap-anywhere">
                   {requestFeedback(failure, t)}
+                </AlertDescription>
+              </Alert>
+            ) : null}
+
+            {needsRefresh && !pending.current ? (
+              <Alert variant="info">
+                <AlertDescription>
+                  {t(
+                    "Choose Refresh view and review the current resources before making another change.",
+                    "请点击“刷新当前列表”，查看最新资源后再进行更改。",
+                  )}
                 </AlertDescription>
               </Alert>
             ) : null}
@@ -1140,8 +1273,8 @@ export function TeamWorkspace({
                               ),
                             )
                           ) {
-                            pending.current = undefined;
-                            setPendingVersion((value) => value + 1);
+                            pending.current?.onDiscard?.();
+                            clearReceipt();
                           }
                         })()
                       }
@@ -1173,11 +1306,9 @@ export function TeamWorkspace({
                             key,
                             async () => {
                               const result = await api.createTeam(name, key);
-                              confirmReceipt();
+                              clearReceipt();
                               if (!mounted.current) return;
-                              setCreateTeam(false);
-                              setTeam(result);
-                              setSection("hosts");
+                              showTeam(result);
                               await discover();
                               await load("hosts", result);
                             },
@@ -1663,8 +1794,8 @@ export function TeamWorkspace({
               <div className="flex flex-col gap-4">
                 {inviteForm ? (
                   <InvitationPanel
-                    key={`create:${team.id}`}
-                    disabled={session.blocked || session.busy}
+                    key={`create:${team.id}:${api.transport.sessionGeneration}`}
+                    disabled={session.busy || Boolean(pending.current)}
                     api={api}
                     shared={shared.invitations}
                     organization={team.id}
@@ -1676,6 +1807,11 @@ export function TeamWorkspace({
                     onChanged={async () => {
                       await load("invitations");
                     }}
+                    onClose={(unresolved) => {
+                      if (unresolved) requireResourceReview("invitations");
+                      else setInviteForm(false);
+                      heading.current?.focus();
+                    }}
                   />
                 ) : null}
 
@@ -1683,7 +1819,7 @@ export function TeamWorkspace({
                   {invitations.map((item) => (
                     <article
                       key={item.id}
-                      className="ui-surface flex flex-wrap items-center justify-between gap-4 px-4 py-3"
+                      className="ui-surface flex flex-wrap items-center justify-between gap-4 px-4 py-3 wrap-anywhere"
                     >
                       <div className="flex min-w-0 flex-1 items-center gap-3">
                         <HostEgg seed={item.id} size="1.5rem" />
@@ -1710,6 +1846,9 @@ export function TeamWorkspace({
                         size="sm"
                         disabled={
                           disabled ||
+                          inviteForm ||
+                          Boolean(pending.current) ||
+                          needsRefresh ||
                           !["pending", "locked", "revoked"].includes(
                             item.data.status,
                           )
@@ -1726,7 +1865,7 @@ export function TeamWorkspace({
                             )
                               await run(
                                 async () => {
-                                  await api.revoke(team.id, item);
+                                  await mutateResource("invitations", () => api.revoke(team.id, item));
                                   await load("invitations");
                                 },
                                 t(
@@ -1756,10 +1895,18 @@ export function TeamWorkspace({
               </div>
             ) : section === "settings" ? (
               <div className="flex flex-col gap-5">
-                {profile &&
-                reviewedSettingsTeam === team.id &&
-                !session.blocked &&
-                !session.expired ? (
+                {setupContext ? (
+                  <TeamSetupChecklist
+                    hidden={hiddenSetup[setupContext] ?? []}
+                    onChange={(steps) =>
+                      setHiddenSetup((current) => ({ ...current, [setupContext]: steps }))
+                    }
+                    onInvite={() => void navigate("invitations")}
+                    disabled={disabled || Boolean(pending.current)}
+                  />
+                ) : null}
+
+                {profile && settingsCurrent ? (
                   <MemberLinkPanel
                     key={`${team.id}:${team.data.membership.id}:${profile.id}:${api.transport.sessionGeneration}`}
                     api={api}
@@ -1780,22 +1927,24 @@ export function TeamWorkspace({
 
                 <Card>
                   <CardHeader>
-                    <CardTitle>{t("Team identity", "团队基本设置")}</CardTitle>
+                    <CardTitle as="h2">{t("Team identity", "团队基本设置")}</CardTitle>
                   </CardHeader>
                   <CardContent>
                     <form
-                      key={team.etag}
+                      key={`${team.id}:${team.etag}:${needsRefresh}`}
                       onSubmit={(event) => {
                         event.preventDefault();
+                        if (settingsDisabled || pending.current) return;
                         const name = String(
                           new FormData(event.currentTarget).get("name"),
                         );
                         void run(
-                          async () => {
+                          () => mutateResource("settings", async () => {
                             const current = await api.rename(team, name);
+                            if (!mounted.current) return;
                             setTeam(current);
-                            await discover();
-                          },
+                            setTeams((items) => items.map((item) => item.id === current.id ? current : item));
+                          }),
                           t("Team name saved.", "团队名称已保存。"),
                         );
                       }}
@@ -1807,13 +1956,13 @@ export function TeamWorkspace({
                             defaultValue={team.data.name}
                             required
                             maxLength={128}
-                            disabled={disabled}
+                            disabled={settingsDisabled}
                           />
                         </FormField>
                         <p className="m-0 text-xs text-muted-foreground">
                           {t(
-                            "A stale edit is rejected. Refresh and review before applying another edit; no ETag is substituted automatically.",
-                            "过期编辑会被拒绝。再次编辑前请刷新并审阅，不会自动替换 ETag。",
+                            "Use up to 128 UTF-8 bytes. If the name changed or a save is unconfirmed, refresh and review the current name before editing again.",
+                            "名称最多为 128 个 UTF-8 字节。如果名称已变更或保存结果未确认，请先刷新并核对当前名称，再次编辑。",
                           )}
                         </p>
                         <div>
@@ -1821,7 +1970,7 @@ export function TeamWorkspace({
                             type="submit"
                             variant="primary"
                             size="sm"
-                            disabled={disabled}
+                            disabled={settingsDisabled}
                           >
                             {t("Save name", "保存名称")}
                           </Button>
@@ -1831,14 +1980,9 @@ export function TeamWorkspace({
                   </CardContent>
                 </Card>
 
-                {profile &&
-                reviewedSettingsTeam === team.id &&
-                !session.blocked &&
-                !session.expired &&
-                (owner ||
-                  team.data.membership.roles.includes("administrator")) ? (
+                {setupContext ? (
                   <IssuerDraftPanel
-                    key={`${team.id}:${profile.id}:${api.transport.sessionGeneration}`}
+                    key={setupContext}
                     api={api}
                     organization={team.id}
                     teamName={team.data.name}
@@ -1857,7 +2001,7 @@ export function TeamWorkspace({
                 <div className="grid gap-4 md:grid-cols-2">
                   <Card className="border-attention/40">
                     <CardHeader>
-                      <CardTitle className="text-attention">
+                      <CardTitle as="h2" className="text-attention">
                         {t("Leave this team", "离开此团队")}
                       </CardTitle>
                     </CardHeader>
@@ -1872,27 +2016,33 @@ export function TeamWorkspace({
                         <Button
                           variant="destructive"
                           size="sm"
-                          disabled={disabled || Boolean(pending.current)}
+                          disabled={settingsDisabled}
                           onClick={() =>
                             void (async () => {
                               if (pending.current) return;
+                              const login = reviewedSettingsTeam?.login;
                               if (!(await guardLeave())) return;
                               if (
                                 await confirm(
                                   t(
-                                    "Leave this team? Team access will end. Personal data and other teams remain; already obtained plaintext cannot be recalled.",
-                                    "要离开此团队吗？团队访问将结束，个人数据及其他团队将保留，已经获得的明文无法撤回。",
-                                  ),
+                                    `Leave ${team.data.name}? Personal data, other teams and existing copies remain.\n\nThe team withdraws your Grants, stops issuing certificates to you and adds your unexpired certificates to its key revocation list (KRL).`,
+                                    `要离开团队“${team.data.name}”吗？个人数据、其他团队及已有副本将保留。\n\n团队将撤回您的授权，停止向您签发证书，并将您未到期的证书加入团队密钥撤销列表（KRL）。`,
+                                  ) + " " + restoreLimits + "\n\n" + sshAccess,
+                                  t("Leave team", "离开团队"),
                                 )
                               )
                                 await run(
                                   async () => {
-                                    await api.removeMember(team.id, {
-                                      id: team.data.membership.id,
-                                      etag: team.etag,
+                                    await mutateResource("self", async () => {
+                                      if (login !== api.transport.sessionGeneration)
+                                        throw new RequestFailure("session_changed");
+                                      await api.removeMember(team.id, {
+                                        id: team.data.membership.id,
+                                        etag: team.etag,
+                                      });
                                     });
-                                    setTeam(undefined);
-                                    setCatalog(emptyCatalog());
+                                    if (!mounted.current || login !== api.transport.sessionGeneration) return;
+                                    forgetMembership();
                                     await discover();
                                   },
                                   t("You left this team.", "您已离开此团队。"),
@@ -1908,7 +2058,7 @@ export function TeamWorkspace({
 
                   <Card className="border-attention/40">
                     <CardHeader>
-                      <CardTitle className="text-attention">
+                      <CardTitle as="h2" className="text-attention">
                         {t("Dissolve this team", "解散此团队")}
                       </CardTitle>
                     </CardHeader>
@@ -1923,36 +2073,37 @@ export function TeamWorkspace({
                         <Button
                           variant="destructive"
                           size="sm"
-                          disabled={
-                            disabled || !owner || Boolean(pending.current)
-                          }
+                          disabled={settingsDisabled || !owner}
                           onClick={() =>
                             void (async () => {
                               if (!(await guardLeave())) return;
                               if (
                                 !(await confirm(
                                   t(
-                                    "Dissolve this team and end all of its memberships and access? Personal data and other teams are retained. Installed host trust must be removed separately.",
-                                    "要解散此团队并结束所有成员资格及访问吗？个人数据及其他团队将保留，已安装的主机信任必须单独移除。",
-                                  ),
+                                    `Dissolve ${team.data.name} and end all memberships and team access? Personal data and other teams remain.\n\nThe team stops issuing certificates and revokes all unexpired ones. Its key revocation list (KRL) becomes unavailable for download. Remove trust in this CA on each Host.`,
+                                    `要解散团队“${team.data.name}”并结束所有成员资格及团队访问吗？个人数据及其他团队将保留。\n\n团队将停止签发证书并撤销所有未到期的证书。解散后将无法下载团队密钥撤销列表（KRL）。请在每台主机上移除对此 CA 的信任。`,
+                                  ) + "\n\n" + sshAccess,
+                                  t("Dissolve team", "解散团队"),
                                 ))
                               )
                                 return;
                               const original = team;
                               const key = operationId();
                               await run(
-                                () =>
+                                () => mutateResource("settings", () =>
                                   receipt(
-                                    t("Dissolve team", "解散团队"),
+                                    t(`Dissolve ${original.data.name}`, `解散团队“${original.data.name}”`),
                                     original.id,
                                     async () => {
                                       await api.dissolve(original, key);
-                                      confirmReceipt();
-                                      setTeam(undefined);
-                                      setCatalog(emptyCatalog());
+                                      if (!mounted.current) return;
+                                      clearReceipt();
+                                      forgetMembership();
                                       await discover();
                                     },
+                                    forgetMembership,
                                   ),
+                                ),
                                 t(
                                   "Team dissolution confirmed. Personal data and other teams were retained.",
                                   "团队解散已确认。个人数据及其他团队已保留。",
@@ -2172,6 +2323,7 @@ export function TeamWorkspace({
 
             {next &&
             !editor &&
+            !memberEdit &&
             !createTeam &&
             section !== "join" &&
             section !== "audit" &&

@@ -68,3 +68,273 @@ it("keeps the team selector outside the menu and restores focus on Escape", asyn
   await screen.findByText("SRE On-Call");
   expect(menu.getAttribute("aria-expanded")).toBe("false");
 });
+
+it("dismisses optional setup steps only for the reviewed team and login", async () => {
+  const { transport } = await mount();
+  click("Team settings");
+  await screen.findByLabelText("Auth instance issuer URL");
+  const setup = screen.getByRole("region", { name: "Optional team setup" });
+  await waitFor(() => expect(button("Hide checklist").hasAttribute("disabled")).toBe(false));
+  const count = () => within(setup).queryAllByRole("listitem").length;
+  expect(count()).toBe(3);
+  click("Hide Plan host agent installation");
+  expect(count()).toBe(2);
+  expect(document.activeElement).toBe(button("Hide checklist"));
+  click("Show all steps");
+  expect(document.activeElement).toBe(button("Hide checklist"));
+  expect(count()).toBe(3);
+  click("Hide checklist");
+  expect(count()).toBe(0);
+  expect(button("Show checklist").getAttribute("aria-expanded")).toBe("false");
+  click("Hosts");
+  await screen.findByRole("button", { name: "Edit prod-api-01" });
+  click("Team settings");
+  await screen.findByLabelText("Auth instance issuer URL");
+  expect(button("Show checklist")).toBeTruthy();
+  await waitFor(() => expect(button("Refresh view").hasAttribute("disabled")).toBe(false));
+  transport.sessionGeneration = (transport.sessionGeneration ?? 0) + 1;
+  click("Refresh view");
+  await screen.findByRole("button", { name: "Hide checklist" });
+  expect(transport.request.mock.calls.every(([method]) => method === "GET")).toBe(true);
+});
+
+it("uses the existing settings and invitation routes and protects unsaved issuer input", async () => {
+  const { transport } = await mount();
+  click("Team settings");
+  const input = await screen.findByLabelText("Auth instance issuer URL");
+  await waitFor(() => expect(button("Set up EvenRel sign-in").hasAttribute("disabled")).toBe(false));
+  click("Set up EvenRel sign-in");
+  expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Connect EvenRel" }));
+  fireEvent.change(input, { target: { value: "https://issuer.example" } });
+  click("Invite teammates");
+  const dialog = await screen.findByRole("dialog");
+  fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  expect(screen.getByDisplayValue("https://issuer.example")).toBe(input);
+  click("Invite teammates");
+  await screen.findByRole("dialog");
+  click("Continue");
+  await screen.findByText("carol");
+  expect(screen.queryByText("Optional team setup")).toBeNull();
+  expect(transport.request.mock.calls.every(([method]) => method === "GET")).toBe(true);
+});
+
+it("removes setup actions when a fresh membership no longer has an administrative role", async () => {
+  const { transport, other, team } = await mount();
+  const org = await other.organization(team);
+  const membership = { ...org.data.membership, roles: ["member"] };
+  click("Team settings");
+  await screen.findByLabelText("Auth instance issuer URL");
+  await waitFor(() => expect(button("Refresh view").hasAttribute("disabled")).toBe(false));
+  transport.request.mockResolvedValueOnce({
+    value: { ...org, data: { ...org.data, membership } },
+    etag: org.etag,
+  });
+  click("Refresh view");
+  await waitFor(() => expect(screen.queryByText("Optional team setup")).toBeNull());
+  expect(screen.queryByText("Connect EvenRel")).toBeNull();
+  expect(transport.request.mock.calls.every(([method]) => method === "GET")).toBe(true);
+});
+
+async function openSettings() {
+  const fixture = await mount();
+  click("Team settings");
+  await screen.findByLabelText("Auth instance issuer URL");
+  await waitFor(() => expect(button("Save name").hasAttribute("disabled")).toBe(false));
+  return fixture;
+}
+
+it("requires a fresh team review after a conflicting or uncertain name change", async () => {
+  const { team, other, transport } = await openSettings();
+  const current = await other.organization(team);
+  await other.rename(current, "Concurrent team");
+  const rename = (value: string) => {
+    fireEvent.change(screen.getByLabelText("Team name"), { target: { value } });
+    click("Save name");
+  };
+  rename("Draft");
+  await screen.findByText(/Choose Refresh view/);
+  for (const name of ["Leave team", "Dissolve team", "Save name"])
+    expect(button(name).hasAttribute("disabled")).toBe(true);
+  click("Refresh view");
+  await screen.findByDisplayValue("Concurrent team");
+  const request = transport.request.getMockImplementation()!;
+  transport.request.mockImplementationOnce(async (...args) => {
+    await request(...args);
+    throw new RequestFailure("response_lost", 0, true);
+  });
+  rename("Submitted");
+  await screen.findByText(/Choose Refresh view/);
+  expect(button("Save name").hasAttribute("disabled")).toBe(true);
+  click("Refresh view");
+  await screen.findByDisplayValue("Submitted");
+  expect(screen.queryByText("Team name saved.")).toBeNull();
+  expect(transport.request.mock.calls.filter(([method]) => method === "PATCH")).toHaveLength(2);
+});
+
+it("keeps a correctable invalid name local and saves a valid name with its reviewed version", async () => {
+  const { transport, team, other } = await openSettings();
+  fireEvent.change(screen.getByLabelText("Team name"), { target: { value: "界".repeat(43) } });
+  click("Save name");
+  await screen.findByText(/Enter a team name of 1 to 128 UTF-8 bytes/);
+  expect(transport.request.mock.calls.every(([method]) => method === "GET")).toBe(true);
+  fireEvent.change(screen.getByLabelText("Team name"), { target: { value: "Operations East" } });
+  click("Save name");
+  await screen.findByText("Team name saved.");
+  expect(screen.getByRole("button", { name: /Current team/ }).textContent).toContain("Operations East");
+  const saved = await other.organization(team);
+  expect(saved.data.name).toBe("Operations East");
+  click("Save name");
+  await waitFor(() => expect(button("Save name").hasAttribute("disabled")).toBe(false));
+  const writes = transport.request.mock.calls.filter(([method]) => method === "PATCH");
+  expect(writes.map(([, , request]) => request?.etag)).toEqual(['"v1"', saved.etag]);
+  expect((await other.organization(team)).etag).toBe(saved.etag);
+});
+
+it("rejects an expired login while confirming dissolution of the named team", async () => {
+  const { transport } = await openSettings();
+  click("Dissolve team");
+  await screen.findByRole("dialog");
+  transport.sessionGeneration = (transport.sessionGeneration ?? 0) + 1;
+  confirm("Dissolve team");
+  await screen.findByText(/session could not be verified/);
+  expect(transport.request.mock.calls.every(([method]) => method === "GET")).toBe(true);
+});
+
+it("binds uncertain dissolution to the original team, validator and key across a later refusal", async () => {
+  const { transport, team } = await openSettings();
+  click("Dissolve team");
+  const dissolution = await screen.findByRole("dialog");
+  expect(dissolution.textContent).toMatch(/Core Infrastructure.*KRL.*download.*trust.*direct.*Gateway/s);
+  click("Cancel");
+  expect(transport.request.mock.calls.every(([method]) => method === "GET")).toBe(true);
+  click("Dissolve team");
+  await screen.findByRole("dialog");
+  transport.request.mockRejectedValueOnce(new RequestFailure("response_lost", 0, true));
+  confirm("Dissolve team");
+  await screen.findByText("Original operation retained");
+  transport.request.mockRejectedValueOnce(new RequestFailure("policy.denied", 403));
+  click("Confirm original operation");
+  await screen.findByText(/policy.denied/);
+  transport.request.mockResolvedValueOnce({
+    value: { organization_id: team, dissolved_at: "2026-12-11T16:00:00Z" }, etag: null,
+  });
+  click("Confirm original operation");
+  await screen.findByText("Original operation confirmed.");
+  expect(screen.queryByRole("button", { name: "Leave team" })).toBeNull();
+  const writes = transport.request.mock.calls.filter(([method]) => method === "POST");
+  expect(writes).toHaveLength(3);
+  expect(writes[0]![1]).toBe(`/api/v1/orgs/${team}/dissolve`);
+  expect(writes[0]![2]).toMatchObject({
+    etag: '"v1"', body: { organization_id: team }, key: expect.any(String),
+  });
+  expect(writes[0]).toEqual(writes[1]);
+  expect(writes[0]).toEqual(writes[2]);
+});
+
+it("drops the selected membership when dissolution confirmation is discarded", async () => {
+  const { transport } = await openSettings();
+  click("Dissolve team");
+  await screen.findByRole("dialog");
+  transport.request.mockRejectedValueOnce(new RequestFailure("response_lost", 0, true));
+  confirm("Dissolve team");
+  await screen.findByText("Original operation retained");
+  click("Discard after review");
+  await screen.findByRole("dialog");
+  click("Continue");
+  await waitFor(() => expect(screen.queryByText("Original operation retained")).toBeNull());
+  expect(screen.queryByRole("button", { name: "Leave team" })).toBeNull();
+  expect(transport.request.mock.calls.filter(([method]) => method === "POST")).toHaveLength(1);
+});
+
+it("does not offer leave or dissolution after the current team read is refused", async () => {
+  const { transport } = await mount();
+  transport.request.mockRejectedValueOnce(new RequestFailure("policy.denied", 403));
+  click("Team settings");
+  await screen.findByText(/policy.denied/);
+  for (const name of ["Leave team", "Dissolve team", "Save name"])
+    expect(button(name).hasAttribute("disabled")).toBe(true);
+  expect(screen.queryByLabelText("Auth instance issuer URL")).toBeNull();
+  expect(transport.request.mock.calls.every(([method]) => method === "GET")).toBe(true);
+});
+
+it("removes the reviewed invitation and password field when the link changes", async () => {
+  const { transport, team, other, shared } = await mount();
+  const invitation = (await other.invitations(team)).items[0]!;
+  click("Join");
+  const input = await screen.findByLabelText("Team invitation link");
+  const link = `${transport.origin}/join-team#organization=${team}&invitation=${invitation.id}`;
+  fireEvent.change(input, { target: { value: link } });
+  transport.request.mockResolvedValueOnce({
+    etag: invitation.etag,
+    value: { ...invitation, data: { ...invitation.data, recipient_account_id: other.accountId } },
+  });
+  click("Review invitation");
+  const field = await screen.findByLabelText("Separate invitation password");
+  await waitFor(() => expect(document.activeElement).toBe(field));
+  fireEvent.change(field, { target: { value: "A".repeat(8) } });
+  fireEvent.change(input, { target: { value: link + "&extra=1" } });
+  expect(screen.queryByLabelText("Separate invitation password")).toBeNull();
+  click("Review invitation");
+  await screen.findByText(/invitation link is invalid/);
+  expect(screen.queryByRole("button", { name: "Accept this team invitation" })).toBeNull();
+  expect(shared.invitations.parse).not.toHaveBeenCalled();
+  expect(transport.request.mock.calls.every(([method]) => method === "GET")).toBe(true);
+});
+
+it("retains an uncertain invitation across refusal and never reveals a revoked invitation", async () => {
+  const { transport, team, other, shared } = await mount();
+  const invitation = (await other.invitations(team)).items[0]!;
+  click("Invitations");
+  await screen.findByText("carol");
+  click("Invite by username");
+  const recipient = await screen.findByLabelText("Recipient username");
+  fireEvent.change(recipient, { target: { value: "carol" } });
+  transport.request.mockRejectedValueOnce(new RequestFailure("response_lost", 0, true));
+  click("Create addressed invitation");
+  await screen.findByText(/original outcome is still unknown/);
+  expect(screen.queryByText("Show separate password")).toBeNull();
+  expect(button("Revoke").hasAttribute("disabled")).toBe(true);
+  transport.request.mockRejectedValueOnce(new RequestFailure("policy.denied", 403));
+  click("Confirm original operation");
+  await screen.findByText(/policy.denied/);
+  expect(screen.getByText(/original outcome is still unknown/)).toBeTruthy();
+  transport.request.mockImplementationOnce(async (_, __, options) => ({
+    etag: invitation.etag,
+    value: {
+      ...invitation,
+      id: (options!.body as { invitation_id: string }).invitation_id,
+      data: { ...invitation.data, status: "revoked" },
+    },
+  }));
+  click("Confirm original operation");
+  await screen.findByText(/Current status is Revoked/);
+  expect(screen.queryByText("Show separate password")).toBeNull();
+  expect(screen.queryByText("Copy password")).toBeNull();
+  expect(shared.invitations.generate).toHaveBeenCalledTimes(1);
+  const posts = transport.request.mock.calls.filter(([method]) => method === "POST");
+  expect(posts).toHaveLength(3);
+  expect(posts[0]).toEqual(posts[1]);
+  expect(posts[1]).toEqual(posts[2]);
+  click("Dismiss and clear this operation");
+  await screen.findByRole("dialog");
+  click("Continue");
+  await screen.findByRole("button", { name: "Invite by username" });
+  expect(button("Revoke").hasAttribute("disabled")).toBe(false);
+});
+
+it("requires invitation review after a lost revocation without repeating the request", async () => {
+  const { transport } = await mount();
+  click("Invitations");
+  await screen.findByText("carol");
+  click("Revoke");
+  await screen.findByRole("dialog");
+  transport.request.mockRejectedValueOnce(new RequestFailure("response_lost", 0, true));
+  click("Continue");
+  await screen.findByText(/Choose Refresh view/);
+  expect(screen.queryByText("carol")).toBeNull();
+  expect(button("Invite by username").hasAttribute("disabled")).toBe(true);
+  click("Refresh view");
+  await screen.findByText("carol");
+  expect(button("Invite by username").hasAttribute("disabled")).toBe(false);
+  expect(transport.request.mock.calls.filter(([method]) => method === "DELETE")).toHaveLength(1);
+});
