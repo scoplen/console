@@ -34,6 +34,19 @@ Hosted Team binding uses the D-181 hosting service and tenant fields. Serve the 
 from a Server with hosted Team binding enabled. After confirming as the native Owner,
 return to the hosting service to complete the binding before signing out. If the
 Console reloads, reopen the request from the hosting service.
+
+### Account sign-in and local lock
+
+On the team and hosted binding pages, **Cancel and clear this tab** stops
+the password check. Enter your password again to start a new attempt.
+**Lock this tab** (or **Lock** on the binding page) removes local access
+immediately, including while sign out is pending. A local lock does not
+confirm revocation on the server. After an uncertain sign out, retry in
+this tab while the original access credential is valid. Once it expires,
+lock the tab to clear local access. If the server limits attempts, wait
+until **Sign in** or **Retry sign out** is available. Neither action runs
+automatically.
+
 The in-tree Server Console currently has the D-174 Device sign-in proof and D-175
 certificate-governance controls. Their adoption in this frontend remains part of the
 migration.

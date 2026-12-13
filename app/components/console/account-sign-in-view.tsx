@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { ShieldCheck } from "lucide-react";
-import { useEffect, useReducer, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";
 import { Mark, type MarkGesture, type MarkMood } from "~/components/scoplen/mark";
 import { Pick } from "~/components/scoplen/pick";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
@@ -25,7 +25,7 @@ import { TeamWorkspace } from "./team-workspace";
 
 type Translate = (en: string, zh: string) => string;
 
-export function authFeedback(failure: unknown, t: Translate) {
+export function authFeedback(failure: unknown, t: Translate, retryReady = false) {
   if (!(failure instanceof AccountFailure))
     return t(
       "Sign-in could not be completed. Start a fresh sign-in; the previous request is never repeated automatically.",
@@ -37,6 +37,26 @@ export function authFeedback(failure: unknown, t: Translate) {
       "This tab was cleared. Sign in again to start a fresh session.",
       "此标签页已清除。请重新登录以开始新的会话。",
     );
+  } else if (failure.code.endsWith("rate_limited")) {
+    const seconds = failure.retryAfter || 60;
+    if (failure.operation === "logout") {
+      message = retryReady
+        ? t(
+            "You can retry sign out now. The earlier result remains unconfirmed.",
+            "现在可以重试退出。此前的结果仍未确认。",
+          )
+        : t(
+            `Sign out remains unconfirmed. Wait ${seconds} seconds before retrying, or lock this tab locally.`,
+            `退出登录尚未确认。请等待 ${seconds} 秒后重试，或在本地锁定此标签页。`,
+          );
+    } else {
+      message = retryReady
+        ? t("You can start a new sign-in now.", "现在可以重新登录。")
+        : t(
+            `Too many attempts. Wait ${seconds} seconds, then start a fresh sign-in.`,
+            `尝试次数过多。请等待 ${seconds} 秒后重新登录。`,
+          );
+    }
   } else if (failure.operation === "logout") {
     message =
       failure.code === "logout_expired"
@@ -53,11 +73,6 @@ export function authFeedback(failure: unknown, t: Translate) {
               "Sign out was not confirmed. Keep the original session for an explicit retry, or lock this tab locally. Other browser sessions are unaffected.",
               "退出登录未获确认。可保留原会话并明确重试，或在本地锁定此标签页。其他浏览器会话不受影响。",
             );
-  } else if (failure.code.endsWith("rate_limited")) {
-    message = t(
-      `Too many attempts. Wait ${failure.retryAfter || 60} seconds, then start a fresh sign-in.`,
-      `尝试次数过多。请等待 ${failure.retryAfter || 60} 秒后重新登录。`,
-    );
   } else if (
     ["invalid_password_input", "password_derivation_failed"].includes(
       failure.code,
@@ -143,6 +158,11 @@ export function AccountApp({
     }
   }, [demoWorkspace]);
   const [failure, setFailure] = useState<unknown>(undefined);
+  const [retryReady, setRetryReady] = useState(false);
+  const retryDelay =
+    !retryReady && failure instanceof AccountFailure && failure.code.endsWith("rate_limited")
+      ? failure.retryAfter || 60
+      : 0;
   const [focusField, setFocusField] = useState<"username" | "password" | null>(
     null,
   );
@@ -150,13 +170,35 @@ export function AccountApp({
     { name: MarkGesture; at: number } | undefined
   >(undefined);
   const running = useRef(false);
+  const operation = useRef(0);
   const title = useRef<HTMLHeadingElement>(null);
+  const cancel = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     document.title = `Scoplen · ${binding ? t("Team binding", "团队绑定") : t("Team console", "团队控制台")}`;
   }, [binding, t]);
 
   useEffect(() => client?.subscribe(redraw), [client]);
+
+  useEffect(() => {
+    if (!retryDelay) return;
+    const timer = setTimeout(() => setRetryReady(true), retryDelay * 1_000);
+    return () => clearTimeout(timer);
+  }, [retryDelay]);
+
+  useLayoutEffect(() => {
+    if (!api && busy) cancel.current?.focus();
+    else if (!api && client?.reason) title.current?.focus();
+  }, [api, busy, client?.reason]);
+
+  function lock(reason: "login_cancelled" | "locked_locally") {
+    operation.current++;
+    running.current = false;
+    client?.lock(reason);
+    setBusy(false);
+    setApi(undefined);
+    setFailure(undefined);
+  }
 
   useEffect(() => {
     if (!client?.blocked) return;
@@ -167,10 +209,12 @@ export function AccountApp({
   }, [client, client?.blocked, client?.logoutExpiresAt]);
 
   async function signIn(form: HTMLFormElement) {
-    if (!client || running.current || unavailable) return;
+    if (!client || running.current || unavailable || retryDelay) return;
+    const ticket = ++operation.current;
     running.current = true;
     setBusy(true);
     setFailure(undefined);
+    setRetryReady(false);
     setGesture({ name: "hop", at: Date.now() });
     const passwordInput = form.elements.namedItem(
       "password",
@@ -188,66 +232,71 @@ export function AccountApp({
       owned = new TextEncoder().encode(raw);
       raw = "";
       await client.signIn(name, owned);
-      if (client.authenticated) {
+      if (ticket === operation.current && client.authenticated) {
         setUsername(name);
         setApi(new TeamApi(client));
       }
     } catch (error) {
+      if (ticket !== operation.current) return;
       setFailure(error);
       setGesture({ name: "shake", at: Date.now() });
     } finally {
       raw = "";
       owned?.fill(0);
-      running.current = false;
-      setBusy(false);
-      title.current?.focus();
+      if (ticket === operation.current) {
+        running.current = false;
+        setBusy(false);
+        title.current?.focus();
+      }
     }
   }
 
   async function signOut() {
-    if (!client || running.current) return;
+    if (!client || running.current || retryDelay) return;
+    const ticket = ++operation.current;
     running.current = true;
     setBusy(true);
     setFailure(undefined);
+    setRetryReady(false);
     try {
       await client.signOut();
     } catch (error) {
-      setFailure(error);
+      if (ticket === operation.current) setFailure(error);
     } finally {
-      running.current = false;
-      setBusy(false);
-      if (!client.authenticated) setApi(undefined);
+      if (ticket === operation.current) {
+        running.current = false;
+        setBusy(false);
+        if (!client.authenticated) setApi(undefined);
+      }
     }
   }
 
   if (bindingAttempt === null) return <TeamBindingUnavailable />;
 
   if ((client?.authenticated || demoWorkspace) && api) {
+    const expired = client?.logoutState === "expired";
     const session = {
       busy,
       blocked: client?.blocked ?? false,
-      message: failure
-        ? authFeedback(failure, t)
-        : client?.logoutState === "expired"
-          ? t(
-              "Sign out remains unconfirmed and its retry window has expired. Lock this tab to remove local access.",
-              "退出登录仍未确认，且重试期限已过。请锁定此标签页以清除本地访问。",
-            )
+      retryBlocked: retryDelay > 0,
+      message: expired
+        ? t(
+            "Sign out remains unconfirmed and its retry window has expired. Lock this tab to remove local access.",
+            "退出登录仍未确认，且重试期限已过。请锁定此标签页以清除本地访问。",
+          )
+        : failure
+          ? authFeedback(failure, t, retryReady)
           : "",
-      expired: client?.logoutState === "expired",
-    };
-    const lock = () => {
-      client?.lock();
-      setApi(undefined);
-      setFailure(undefined);
+      expired,
     };
     if (bindingAttempt) {
       return (
         <TeamBindingView
+          key={`${bindingAttempt}:${api.transport.sessionGeneration}`}
           api={api}
           attempt={bindingAttempt}
           session={session}
-          onLock={lock}
+          onLock={() => lock("locked_locally")}
           onSignOut={signOut}
         />
       );
@@ -259,7 +308,7 @@ export function AccountApp({
         shared={shared}
         initialTarget={initialTarget}
         session={session}
-        onLock={lock}
+        onLock={() => lock("locked_locally")}
         onSignOut={signOut}
       />
     );
@@ -320,7 +369,7 @@ export function AccountApp({
         className="min-h-0 flex-1 overflow-y-auto focus:outline-none"
       >
         <div className={cn(
-          "mx-auto grid gap-6 px-4 py-8 sm:px-6 lg:items-start lg:py-12",
+          "mx-auto grid grid-cols-1 gap-6 px-4 py-8 wrap-anywhere sm:px-6 lg:items-start lg:py-12",
           binding ? "max-w-xl" : "max-w-5xl lg:grid-cols-[minmax(0,1.25fr)_minmax(18rem,0.9fr)]",
         )}>
           <Card className="scoplen-rise p-6 sm:p-8">
@@ -396,7 +445,20 @@ export function AccountApp({
               </Alert>
             ) : null}
 
-            {client?.reason === "signed_out" ? (
+            {!busy && !failure && (client?.reason === "locked_locally" || client?.reason === "login_cancelled") ? (
+              <Alert variant="info" role="status">
+                <AlertDescription className="select-text">
+                  {client.reason === "login_cancelled"
+                    ? t("Sign-in cancelled. Enter your password to start again.", "登录已取消。请重新输入密码以登录。")
+                    : t(
+                        "This tab is locked locally. Server sign out was not confirmed.",
+                        "此标签页已在本地锁定。服务器退出状态尚未确认。",
+                      )}
+                </AlertDescription>
+              </Alert>
+            ) : null}
+
+            {client?.reason === "signed_out" && !busy && !failure ? (
               <Alert variant="info" role="status">
                 <AlertDescription className="select-text">
                   {t(
@@ -421,7 +483,7 @@ export function AccountApp({
             {failure !== undefined ? (
               <Alert variant="destructive" role="alert">
                 <AlertDescription className="select-text">
-                  {authFeedback(failure, t)}
+                  {authFeedback(failure, t, retryReady)}
                 </AlertDescription>
               </Alert>
             ) : null}
@@ -433,7 +495,7 @@ export function AccountApp({
               }}
             >
               <fieldset
-                disabled={busy || Boolean(unavailable) || !client}
+                disabled={Boolean(unavailable) || !client}
                 className="m-0 border-0 p-0"
               >
                 <FieldGroup>
@@ -448,6 +510,7 @@ export function AccountApp({
                     <Input
                       id="scoplen-login-username"
                       name="username"
+                      disabled={busy}
                       autoComplete="username"
                       autoCapitalize="none"
                       autoCorrect="off"
@@ -472,6 +535,7 @@ export function AccountApp({
                     <Input
                       id="scoplen-login-password"
                       name="password"
+                      disabled={busy}
                       type="password"
                       autoComplete="current-password"
                       maxLength={2_048}
@@ -482,18 +546,23 @@ export function AccountApp({
                   </FormField>
 
                   <div className="flex flex-wrap items-center gap-3 pt-1">
-                    <Button type="submit" variant="primary" busy={busy}>
+                    <Button
+                      type="submit"
+                      variant="primary"
+                      busy={busy}
+                      disabled={retryDelay > 0}
+                      className="h-auto min-h-9 max-w-full whitespace-normal"
+                    >
                       {busy
                         ? t("Checking your password…", "正在检查密码…")
                         : t("Sign in", "登录")}
                     </Button>
                     {busy ? (
                       <Button
+                        ref={cancel}
                         variant="ghost"
-                        onClick={() => {
-                          client?.lock();
-                          setApi(undefined);
-                        }}
+                        className="h-auto min-h-9 max-w-full whitespace-normal"
+                        onClick={() => lock("login_cancelled")}
                       >
                         {t("Cancel and clear this tab", "取消并清除此标签页")}
                       </Button>
@@ -515,8 +584,8 @@ export function AccountApp({
 
           {!binding && <div className="flex flex-col gap-4">
             <Card>
-              <CardHeader>
-                <CardTitle>
+              <CardHeader className="flex flex-wrap items-center justify-between">
+                <CardTitle as="h2">
                   {t("Your team workspace", "您的团队空间")}
                 </CardTitle>
                 <Badge variant="outline">DPoP + WASM</Badge>
@@ -561,7 +630,7 @@ export function AccountApp({
                       }
                     >
                       {stepItem.active ? <Pick /> : null}
-                      <span className="font-mono text-xs font-medium text-primary tabular-nums">
+                      <span className="shrink-0 font-mono text-xs font-medium whitespace-nowrap text-primary tabular-nums">
                         {stepItem.num}
                       </span>
                       <div className="min-w-0">
@@ -580,7 +649,7 @@ export function AccountApp({
 
             <Card>
               <CardHeader>
-                <CardTitle className="flex items-center gap-2 text-base">
+                <CardTitle as="h2" className="flex items-center gap-2 text-base">
                   <ShieldCheck
                     aria-hidden="true"
                     className="size-4 text-primary"
@@ -595,7 +664,7 @@ export function AccountApp({
                     "团队数据可由此部署读取。此浏览器会话不会打开个人保险库、账号根密钥或已注册设备的凭据。",
                   )}
                 </p>
-                <div className="flex items-center justify-between gap-2 rounded-md bg-inset/65 px-3 py-2 text-xs text-muted-foreground">
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-inset/65 px-3 py-2 text-xs text-muted-foreground">
                   <span>{t("Deployment", "部署实例")}</span>
                   <span className="select-text font-mono text-foreground">
                     {hostLabel}
