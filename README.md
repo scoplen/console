@@ -66,6 +66,15 @@ proof and never run automatically. **Lock this tab** removes local access
 immediately, even while sign out is pending. It does not confirm server
 revocation. Use it if the retry window expires.
 
+### Teams, Hosts and Logins
+
+Use **Current team** to switch between memberships. On narrow screens,
+**Menu** shows team actions and navigation. Press Escape to close it and
+return focus to **Menu**. On wider screens the team selector stays in place
+while you scroll through the navigation.
+
+Owners and administrators can open **Team settings** to review **Optional
+
 ### Team invitations
 
 In **Invitations**, choose **Invite by username** for an existing account.

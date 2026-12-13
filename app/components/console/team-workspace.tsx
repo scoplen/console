@@ -1,18 +1,20 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
   FileUp,
+  Menu,
   Plus,
   RefreshCw,
   ShieldPlus,
   UserPlus,
+  X,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ChoiceSelect } from "~/components/scoplen/choice-select";
 import { useConfirmation } from "~/components/scoplen/dialog";
 import { EmptyState } from "~/components/scoplen/empty-state";
 import { HostEgg } from "~/components/scoplen/host-egg";
 import { Pick } from "~/components/scoplen/pick";
-import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
+import { Alert, AlertDescription } from "~/components/ui/alert";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "~/components/ui/card";
@@ -149,6 +151,7 @@ export function TeamWorkspace({
   session: {
     busy: boolean;
     blocked: boolean;
+    retryBlocked?: boolean;
     message: string;
     expired: boolean;
   };
@@ -161,6 +164,8 @@ export function TeamWorkspace({
   const [teams, setTeams] = useState<OrganizationResource[]>([]);
   const [teamNext, setTeamNext] = useState<string | null>(null);
   const [team, setTeam] = useState<OrganizationResource | undefined>(undefined);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuButton = useRef<HTMLButtonElement>(null);
   const [section, setSection] = useState<Section>(
     initialTarget ? "join" : "hosts",
   );
@@ -209,6 +214,11 @@ export function TeamWorkspace({
   const mounted = useRef(true);
   const running = useRef(false);
   const heading = useRef<HTMLHeadingElement>(null);
+  const signOutFeedback = useRef<HTMLParagraphElement>(null);
+
+  useLayoutEffect(() => {
+    if (session.message && !session.busy) signOutFeedback.current?.focus();
+  }, [session.message, session.busy]);
 
   const disabled =
     busy ||
@@ -495,8 +505,13 @@ export function TeamWorkspace({
   }
 
   async function navigate(target: Section) {
-    if (target === "settings" && target === section && !createTeam) return;
+    if (["settings", "grants", "requests"].includes(target) && target === section && !createTeam) {
+      setMenuOpen(false);
+      heading.current?.focus();
+      return;
+    }
     if (!(await guardLeave())) return;
+    setMenuOpen(false);
     setCreateTeam(false);
     setReviewedSettingsTeam(undefined);
     setSection(target);
@@ -726,14 +741,14 @@ export function TeamWorkspace({
       <ConsoleHeader
         contextLabel={t("Team console", "团队控制台")}
         rightSlot={
-          <Badge variant="secondary" className="hidden gap-1.5 sm:inline-flex">
+          <Badge variant="secondary" className="hidden max-w-52 gap-1.5 lg:inline-flex">
             <HostEgg seed={profile?.id ?? username} size="0.875rem" active />
-            <span className="font-mono text-xs">{username}</span>
+            <span className="truncate font-mono text-xs" title={username}>{username}</span>
           </Badge>
         }
         sessionControls={{
           busy: session.busy,
-          lockDisabled: session.busy,
+          lockDisabled: false,
           signOutDisabled:
             busy ||
             importBusy ||
@@ -742,6 +757,7 @@ export function TeamWorkspace({
             issuerBusy ||
             linkBusy ||
             session.busy ||
+            session.retryBlocked ||
             session.expired,
           lockLabel: t("Lock this tab", "锁定此标签页"),
           signOutLabel: session.blocked
@@ -756,16 +772,19 @@ export function TeamWorkspace({
         <div className="px-4 pt-3">
           <Alert variant="destructive" role="alert">
             <AlertDescription className="select-text">
-              {session.message}
+              <p className="m-0 wrap-anywhere" tabIndex={-1} ref={signOutFeedback}>
+                {session.message}
+              </p>
             </AlertDescription>
           </Alert>
         </div>
       ) : null}
 
       <div className="flex min-h-0 flex-1 flex-col md:flex-row">
-        <aside className="flex max-h-60 shrink-0 flex-col gap-4 overflow-y-auto border-b-(length:--scoplen-border-width) border-border bg-inset/40 p-3 md:max-h-none md:w-64 md:border-r-(length:--scoplen-border-width) md:border-b-0 md:py-4">
-          <div className="flex flex-col gap-2">
+        <aside className="flex max-h-[76dvh] min-h-0 shrink-0 flex-col border-b-(length:--scoplen-border-width) border-border bg-inset/40 md:max-h-none md:w-64 md:border-r-(length:--scoplen-border-width) md:border-b-0">
+          <div className="flex shrink-0 items-center gap-2 px-3 py-2 md:pt-4">
             <ChoiceSelect
+              className="min-w-0 flex-1 max-md:[&>span]:sr-only"
               label={t("Current team", "当前团队")}
               placeholder={t("Select a team…", "选择团队…")}
               value={team?.id ?? ""}
@@ -778,14 +797,50 @@ export function TeamWorkspace({
               }))}
             />
 
-            <div className="flex flex-wrap gap-1.5">
+            {team ? (
+              <Button
+                ref={menuButton}
+                variant="secondary"
+                className="h-10 px-3 md:hidden"
+                aria-expanded={menuOpen}
+                aria-controls="team-menu"
+                onClick={() => setMenuOpen(!menuOpen)}
+                onKeyDown={(event) => {
+                  if (event.key === "Escape") setMenuOpen(false);
+                }}
+              >
+                {menuOpen ? <X aria-hidden="true" /> : <Menu aria-hidden="true" />}
+                {t("Menu", "菜单")}
+              </Button>
+            ) : null}
+          </div>
+
+          <div
+            id="team-menu"
+            className={cn(
+              "min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain px-3 pb-3 md:flex md:pb-4",
+              team && !menuOpen ? "hidden" : "flex",
+            )}
+            onKeyDown={(event) => {
+              if (event.key === "Escape" && menuOpen) {
+                event.preventDefault();
+                setMenuOpen(false);
+                menuButton.current?.focus();
+              }
+            }}
+          >
+            <div className="flex flex-wrap justify-between gap-1">
               <Button
                 variant="ghost"
                 size="sm"
+                className="h-10 px-2 md:h-8"
                 disabled={disabled || Boolean(pending.current)}
                 onClick={() =>
                   void (async () => {
-                    if (await guardLeave()) setCreateTeam(true);
+                    if (await guardLeave()) {
+                      setMenuOpen(false);
+                      setCreateTeam(true);
+                    }
                   })()
                 }
               >
@@ -795,6 +850,7 @@ export function TeamWorkspace({
               <Button
                 variant="ghost"
                 size="sm"
+                className="h-10 px-2 md:h-8"
                 disabled={disabled}
                 onClick={() => void navigate("join")}
               >
@@ -803,6 +859,7 @@ export function TeamWorkspace({
               <Button
                 variant="ghost"
                 size="sm"
+                className="h-10 px-2 md:h-8"
                 disabled={disabled}
                 onClick={() => void run(() => discover())}
               >
@@ -821,79 +878,82 @@ export function TeamWorkspace({
                 {t("Load more teams", "加载更多团队")}
               </Button>
             ) : null}
-          </div>
 
-          {team ? (
-            <div className="flex flex-col gap-4 border-t border-border pt-3">
-              <div className="flex items-center gap-2.5 rounded-lg border-(length:--scoplen-border-width) border-border bg-raised/70 px-3 py-2">
-                <HostEgg seed={team.id} size="1.5rem" active />
-                <div className="min-w-0 flex-1">
-                  <p className="m-0 truncate text-xs font-medium text-foreground">
-                    {team.data.name}
-                  </p>
-                  <p className="mt-0.5 mb-0 truncate text-[0.6875rem] text-muted-foreground">
-                    {displayRoles(team.data.membership.roles)}
-                  </p>
-                </div>
-              </div>
-
-              <nav
-                aria-label={t("Team areas", "团队功能")}
-                className="flex flex-wrap gap-3 md:flex-col md:gap-4"
-              >
-                {navGroups.map((group) => (
-                  <div key={group.titleEn} className="min-w-fit">
-                    <h2 className="mt-0 mb-1.5 hidden px-3 text-[0.6875rem] font-semibold tracking-wide text-muted-foreground uppercase md:block">
-                      {t(group.titleEn, group.titleZh)}
-                    </h2>
-                    <ul className="m-0 flex list-none flex-wrap gap-0.5 p-0 md:flex-col">
-                      {group.items.map((item) => {
-                        const active = section === item && !createTeam;
-                        return (
-                          <li key={item} className="relative">
-                            {active ? <Pick /> : null}
-                            <button
-                              type="button"
-                              aria-current={active ? "page" : undefined}
-                              disabled={disabled}
-                              onClick={() => void navigate(item)}
-                              className={cn(
-                                "flex h-8 w-full items-center truncate rounded-md pr-3 pl-3.5 text-left text-sm transition-colors duration-(--duration-micro)",
-                                active
-                                  ? "bg-raised font-medium text-foreground shadow-(--scoplen-shadow-card)"
-                                  : "text-muted-foreground hover:bg-inset hover:text-foreground",
-                              )}
-                            >
-                              {labels[item]}
-                            </button>
-                          </li>
-                        );
-                      })}
-                    </ul>
+            {team ? (
+              <div className="flex flex-col gap-4 border-t border-border pt-3">
+                <div className="flex items-center gap-2.5 rounded-lg border-(length:--scoplen-border-width) border-border bg-raised/70 px-3 py-2">
+                  <HostEgg seed={team.id} size="1.5rem" active />
+                  <div className="min-w-0 flex-1">
+                    <p className="m-0 truncate text-xs font-medium text-foreground">
+                      {team.data.name}
+                    </p>
+                    <p className="mt-0.5 mb-0 truncate text-[0.6875rem] text-muted-foreground">
+                      {displayRoles(team.data.membership.roles)}
+                    </p>
                   </div>
-                ))}
-              </nav>
-            </div>
-          ) : null}
+                </div>
 
-          <p className="mt-auto mb-0 hidden text-[0.6875rem] leading-relaxed text-muted-foreground md:block">
-            {t(
-              "Team data is visible to this deployment. Personal vaults and device keys are opened only in the desktop app.",
-              "团队数据可由此部署读取。个人保险库及设备密钥仅在桌面端打开。",
-            )}
-          </p>
+                <nav
+                  aria-label={t("Team areas", "团队功能")}
+                  className="flex flex-col gap-3 md:gap-4"
+                >
+                  {navGroups.map((group) => (
+                    <div key={group.titleEn}>
+                      <h2 className="mt-0 mb-1.5 px-3 text-[0.6875rem] font-semibold tracking-wide text-muted-foreground uppercase">
+                        {t(group.titleEn, group.titleZh)}
+                      </h2>
+                      <ul className="m-0 grid list-none grid-cols-2 gap-0.5 p-0 sm:grid-cols-3 md:grid-cols-1">
+                        {group.items.map((item) => {
+                          const active = section === item && !createTeam;
+                          return (
+                            <li key={item} className="relative">
+                              {active ? <Pick /> : null}
+                              <button
+                                type="button"
+                                aria-current={active ? "page" : undefined}
+                                disabled={disabled}
+                                onClick={() => void navigate(item)}
+                                className={cn(
+                                  "flex min-h-11 w-full items-center rounded-md pr-3 pl-3.5 text-left text-sm wrap-anywhere transition-colors duration-(--duration-micro) md:min-h-8",
+                                  active
+                                    ? "bg-raised font-medium text-foreground shadow-(--scoplen-shadow-card)"
+                                    : "text-muted-foreground hover:bg-inset hover:text-foreground",
+                                )}
+                              >
+                                {labels[item]}
+                              </button>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </div>
+                  ))}
+                </nav>
+              </div>
+            ) : null}
+
+            <p className="mt-auto mb-0 hidden text-[0.6875rem] leading-relaxed text-muted-foreground md:block">
+              {t(
+                "Team data is visible to this deployment. Personal vaults and device keys are opened only in the desktop app.",
+                "团队数据可由此部署读取。个人保险库及设备密钥仅在桌面端打开。",
+              )}
+            </p>
+          </div>
         </aside>
 
         <main
           id="team-main"
           tabIndex={-1}
+          onFocus={() => {
+            if (menuOpen) setMenuOpen(false);
+          }}
           aria-busy={busy || importBusy || issuerBusy}
           className="min-h-0 min-w-0 flex-1 overflow-y-auto px-4 py-6 focus:outline-none sm:px-6 lg:px-8"
         >
           <div className="mx-auto flex max-w-6xl flex-col gap-5">
             <div className="flex flex-wrap items-end justify-between gap-4 border-b border-border pb-4">
-              <div>
-                <p className="m-0 font-mono text-xs text-muted-foreground">
+              <div className="min-w-0">
+                <p className="m-0 font-mono text-xs wrap-anywhere text-muted-foreground">
                   {team?.data.name ?? t("Your Account", "您的账号")}
                 </p>
                 <h1
@@ -1011,8 +1071,8 @@ export function TeamWorkspace({
             ) : null}
 
             {failure !== undefined ? (
-              <Alert variant="destructive" role="alert">
-                <AlertDescription className="select-text">
+              <Alert variant="destructive" role="alert" className="text-foreground">
+                <AlertDescription className="select-text wrap-anywhere">
                   {requestFeedback(failure, t)}
                 </AlertDescription>
               </Alert>
@@ -1032,11 +1092,12 @@ export function TeamWorkspace({
             {pending.current ? (
               <Alert
                 variant="destructive"
+                className="text-foreground wrap-anywhere"
                 data-version={pendingVersion}
               >
-                <AlertTitle>
+                <h2 className="m-0 text-sm font-semibold">
                   {t("Original operation retained", "原操作已保留")}
-                </AlertTitle>
+                </h2>
                 <AlertDescription className="select-text flex flex-col gap-2">
                   <p className="m-0 font-medium">{pending.current.label}</p>
                   <p className="m-0 font-mono text-xs">{pending.current.id}</p>
@@ -1095,7 +1156,7 @@ export function TeamWorkspace({
             {createTeam ? (
               <Card className="scoplen-rise">
                 <CardHeader>
-                  <CardTitle>{t("Create a team", "创建团队")}</CardTitle>
+                  <CardTitle as="h2">{t("Create a team", "创建团队")}</CardTitle>
                 </CardHeader>
                 <CardContent>
                   <form
@@ -1163,10 +1224,20 @@ export function TeamWorkspace({
                   </form>
                 </CardContent>
               </Card>
+            ) : (section === "join" || section === "invitations") &&
+              (session.expired || session.blocked) ? (
+              <Alert variant="info">
+                <AlertDescription>
+                  {t(
+                    "Invitations are hidden while this session is ending or expired. Sign in to review current invitations or memberships.",
+                    "会话正在结束或已过期，邀请已隐藏。请重新登录后查看当前邀请或成员资格。",
+                  )}
+                </AlertDescription>
+              </Alert>
             ) : section === "join" ? (
               <InvitationPanel
-                key="join"
-                disabled={session.blocked || session.busy}
+                key={`join:${api.transport.sessionGeneration}`}
+                disabled={session.busy || Boolean(pending.current)}
                 api={api}
                 shared={shared.invitations}
                 ownerAllowed={false}
