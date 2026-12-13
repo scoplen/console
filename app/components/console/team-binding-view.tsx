@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
 import {
@@ -110,7 +110,13 @@ export function TeamBindingView({
 }: {
   api: TeamApi;
   attempt: string;
-  session: { busy: boolean; blocked: boolean; expired: boolean; message: string };
+  session: {
+    busy: boolean;
+    blocked: boolean;
+    expired: boolean;
+    retryBlocked?: boolean;
+    message: string;
+  };
   onLock: () => void;
   onSignOut: () => void;
 }) {
@@ -123,11 +129,20 @@ export function TeamBindingView({
   const [busy, setBusy] = useState(false);
   const running = useRef(false);
   const mounted = useRef(false);
+  const signOutFeedback = useRef<HTMLParagraphElement>(null);
+  const reviewDetails = useRef<HTMLDListElement>(null);
+  const bindingResult = useRef<HTMLDivElement>(null);
   const blocked = session.blocked || session.busy;
   const owners = directory?.items.filter((item) =>
     item.data.membership.roles.includes("owner"),
   ) ?? [];
   const organization = owners.find((item) => item.id === selected);
+
+  useLayoutEffect(() => {
+    if (session.busy || busy) return;
+    if (session.message || failure) signOutFeedback.current?.focus();
+    else if (review) (bindingResult.current ?? reviewDetails.current)?.focus();
+  }, [session.message, session.busy, failure, review, busy]);
 
   useEffect(() => {
     mounted.current = true;
@@ -222,9 +237,12 @@ export function TeamBindingView({
 
   const disabled = blocked || busy;
   const status = review?.attempt.status;
+  const unavailable = failure?.error instanceof RequestFailure &&
+    [401, 403, 404].includes(failure.error.status);
   const details = review && [
     [t("Organization", "组织"), review.organization.data.name],
     [t("Organization ID", "组织 ID"), review.organization.id],
+    [t("Scoplen deployment", "Scoplen 部署"), review.attempt.deployment_origin],
     [t("Hosting service", "托管服务"), review.attempt.hosting_origin],
     [t("Hosting tenant", "托管租户"), review.attempt.hosting_tenant_id],
     [t("Allocation", "分配 ID"), review.attempt.allocation_id],
@@ -234,8 +252,8 @@ export function TeamBindingView({
     <BindingFrame
       sessionControls={{
         busy: session.busy,
-        lockDisabled: disabled,
-        signOutDisabled: session.expired || busy,
+        lockDisabled: false,
+        signOutDisabled: session.expired || session.retryBlocked || busy,
         lockLabel: t("Lock", "锁定"),
         signOutLabel: session.blocked ? t("Retry sign out", "重试退出") : t("Sign out", "退出登录"),
         onLock,
@@ -258,7 +276,9 @@ export function TeamBindingView({
           {session.message || failure ? (
             <Alert variant="destructive" role="alert">
               <AlertDescription>
-                {session.message || failureMessage(failure?.error, t)}
+                <p className="m-0 wrap-anywhere" tabIndex={-1} ref={signOutFeedback}>
+                  {session.message || failureMessage(failure?.error, t)}
+                </p>
               </AlertDescription>
             </Alert>
           ) : null}
@@ -321,9 +341,13 @@ export function TeamBindingView({
               ) : null}
             </>
           )}
-          {review && details && !session.blocked && (
+          {review && details && !session.blocked && !unavailable && (
             <>
-              <dl className="m-0 grid gap-x-4 gap-y-2 text-sm sm:grid-cols-[max-content_minmax(0,1fr)]">
+              <dl
+                ref={reviewDetails}
+                tabIndex={-1}
+                className="m-0 grid gap-x-4 gap-y-2 text-sm sm:grid-cols-[max-content_minmax(0,1fr)]"
+              >
                 {details.map(([label, value]) => (
                   <div key={label} className="contents">
                     <dt className="font-medium text-muted-foreground">{label}</dt>
@@ -332,14 +356,27 @@ export function TeamBindingView({
                 ))}
               </dl>
               {status === "approved" || status === "redeemed" ? (
-                <Alert variant="info" role="status">
-                  <AlertTitle>{t("Binding approved in Scoplen", "Scoplen 已确认绑定")}</AlertTitle>
-                  <AlertDescription>
-                    {status === "approved"
-                      ? t("Return to your hosting service to finish the binding before signing out.", "请在退出前返回托管服务完成绑定。")
-                      : t("The hosting service has received the confirmation. Return there to check the result.", "托管服务已取得确认。请返回托管服务查看结果。")}
-                  </AlertDescription>
-                </Alert>
+                <>
+                  <div ref={bindingResult} tabIndex={-1}>
+                    <Alert variant="info">
+                      <AlertTitle>
+                        {status === "approved"
+                          ? t("Binding approved in Scoplen", "Scoplen 已确认绑定")
+                          : t("Hosting service received the confirmation", "托管服务已收到确认")}
+                      </AlertTitle>
+                      <AlertDescription>
+                        {status === "approved"
+                          ? t("Return to your hosting service to finish the binding before signing out. Check here to see whether it received your confirmation.", "请在退出登录前返回托管服务完成绑定。您可以在这里检查托管服务是否已收到确认。")
+                          : t("Return to your hosting service to check the final binding status.", "请返回托管服务查看最终绑定结果。")}
+                      </AlertDescription>
+                    </Alert>
+                  </div>
+                  {status === "approved" ? (
+                    <Button variant="secondary" className="self-start" busy={busy} disabled={blocked} onClick={readReview}>
+                      {t("Check confirmation", "检查确认结果")}
+                    </Button>
+                  ) : null}
+                </>
               ) : (
                 <div className="flex flex-wrap gap-2">
                   {review.needsCheck ? (

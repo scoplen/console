@@ -29,11 +29,15 @@ Maturity is Exploration and maintenance is Active.
 
 The production application calls the public Scoplen API at the same deployment HTTPS
 origin. The airily.io resource view manages hosted provisioning, lifecycle and usage
-in `plystra/cloud-web`. Native Account and Operator authority comes from Scoplen.
+in `airilyio/console`. Native Account and Operator authority comes from Scoplen.
 Hosted Team binding uses the D-181 hosting service and tenant fields. Serve the bundle
-from a Server with hosted Team binding enabled. After confirming as the native Owner,
-return to the hosting service to complete the binding before signing out. If the
-Console reloads, reopen the request from the hosting service.
+from a Server with hosted Team binding enabled. Check the Organization, deployment,
+hosting service, tenant, allocation and deadline before approving. Return to the
+hosting service to complete the binding before signing out. Keep this tab open and
+choose **Check confirmation** to see whether the service received the approval.
+This reads the same request without submitting another approval. Check the final
+binding status in the hosting service. If the Console reloads, reopen the request
+from the hosting service.
 
 ### Account sign-in and local lock
 

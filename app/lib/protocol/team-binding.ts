@@ -67,6 +67,8 @@ async function requestBinding(
       deploymentOrigin !== transport.origin ||
       (status !== "approved" && status !== "redeemed" &&
         (approval || status !== "pending")) ||
+      (previous?.status === "approved" && status === "pending") ||
+      (previous?.status === "redeemed" && status !== "redeemed") ||
       (previous && (previous.id !== id ||
         previous.hosting_origin !== hostingOrigin ||
         previous.deployment_origin !== deploymentOrigin ||

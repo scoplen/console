@@ -64,3 +64,17 @@ test("rejects unexpected origins, identifiers, expiry, extra fields, and context
       (error) => error instanceof RequestFailure && error.code === "invalid_response" && error.changed);
   }
 });
+
+test("an approved or redeemed binding cannot regress on a status read", async () => {
+  const approved = { ...pending, status: "approved" as const };
+  const redeemed = { ...pending, status: "redeemed" as const };
+  for (const [previous, value] of [
+    [approved, pending],
+    [redeemed, pending],
+    [redeemed, approved],
+  ] as const) {
+    const transport: AccountTransport = { origin, async request() { return { value, etag: null }; } };
+    await assert.rejects(reviewTeamBinding(transport, org, attempt, previous),
+      (error) => error instanceof RequestFailure && error.code === "invalid_response" && !error.changed);
+  }
+});
