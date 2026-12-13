@@ -121,6 +121,24 @@ The standalone controls use the Server's D-174 and D-175 APIs. Packaged Server
 delivery and end-to-end acceptance of the standalone build are tracked separately.
 [Acceptance and migration status](https://github.com/plystra/scoplen-docs/blob/main/17-implementation-roadmap.md#gate-v11-web-console)
 
+### Owner browser acceptance
+
+The Server test `sqlite_deployed_issuer_owner_console` can exercise the
+independent build with `scripts/check-governance-console.mjs`. Use a disposable
+issuer and team. The check enables certificate governance, suspends the
+connection and removes the requirement by keyboard at 390 × 844. The Server
+test reads back both settings.
+
+Use Node 24. Set `SCOPLEN_ACCEPTANCE_OWNER_CONSOLE_SCRIPT` to the absolute
+path of this checkout's `scripts/check-governance-console.mjs`.
+Point `SCOPLEN_ACCEPTANCE_CONSOLE_ASSETS` at this build's
+`dist` directory, `SCOPLEN_ACCEPTANCE_CHROMIUM` at a Chromium executable
+and `SCOPLEN_ACCEPTANCE_PLAYWRIGHT_MODULE` at the test environment's
+`playwright-core/index.mjs` or `@playwright/test/index.mjs` entry.
+The Server sends its temporary fixture to the
+runner over standard input. Keep credentials out of arguments, files and
+logs. Chromium runs headlessly on the fixture's pinned loopback HTTPS origin.
+
 ## Development & Commands
 
 ```bash
