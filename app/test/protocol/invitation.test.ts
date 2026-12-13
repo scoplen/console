@@ -42,6 +42,9 @@ test("canonical invitation fragment is scrubbed before validation", () => {
   assert.equal(replaced, "/join-team");
   for (const source of [
     link + "&password=secret",
+    link.replace("/join-team", "/join-team?"),
+    link.replace("/join-team", "/other/../join-team"),
+    link.replace(origin, origin + ":443"),
     link.replace(origin, "https://other.example"),
     link.replace("/join-team", "/join-team/"),
   ])
@@ -53,6 +56,11 @@ test("canonical invitation fragment is scrubbed before validation", () => {
     ),
   );
   assert.equal(replaced, "/join-team");
+  replaced = "";
+  assert.throws(() =>
+    takeJoinFragment(new URL(origin + "/join-team?extra=1"), (path) => (replaced = path)),
+  );
+  assert.equal(replaced, "/join-team");
 });
 
 test("uncertain invitation creation preserves exact original payload/key and reveals only after confirmation", async () => {
@@ -62,6 +70,7 @@ test("uncertain invitation creation preserves exact original payload/key and rev
     origin,
     async request(_method: Method, _path: string, options?: RequestOptions) {
       calls.push(options!);
+      if (calls.length === 2) throw new RequestFailure("policy.denied", 403);
       if (fail)
         throw new RequestFailure(
           "organization.commit_outcome_unknown",
@@ -109,10 +118,14 @@ test("uncertain invitation creation preserves exact original payload/key and rev
   await assert.rejects(operation.submit(api));
   assert.equal(operation.state, "uncertain");
   assert.throws(() => operation.revealPassword());
+  await assert.rejects(operation.submit(api));
+  assert.equal(operation.state, "uncertain");
+  assert.throws(() => operation.revealPassword());
   assert.throws(() => JSON.stringify(operation));
   fail = false;
   await operation.submit(api);
   assert.deepEqual(calls[0], calls[1]);
+  assert.deepEqual(calls[0], calls[2]);
   assert.equal(operation.revealPassword(), "01234567");
   assert.equal(new URL(operation.link).hash.includes("01234567"), false);
   operation.dispose();

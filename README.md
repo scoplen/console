@@ -66,6 +66,21 @@ proof and never run automatically. **Lock this tab** removes local access
 immediately, even while sign out is pending. It does not confirm server
 revocation. Use it if the retry window expires.
 
+### Team invitations
+
+In **Invitations**, choose **Invite by username** for an existing account.
+After the server confirms a pending invitation, share the link and its
+password separately. The recipient signs in to the same deployment and
+chooses **Join** to review the team and roles. Editing the link clears the
+previous review and password field.
+
+If creation or acceptance is uncertain, keep this tab open and choose
+**Confirm original operation**. This sends the exact original request.
+A later refusal cannot establish whether the first request succeeded.
+Dismissal, locking or reloading loses the in-memory password. Review the
+current invitations and explicitly revoke the selected pending invitation
+before replacing it. An uncertain revocation requires **Refresh view**.
+
 ### Connect EvenRel
 
 In **Team settings**, open **Connect EvenRel** and save the exact HTTPS issuer

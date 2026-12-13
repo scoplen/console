@@ -27,10 +27,7 @@ export function parseJoinLink(source: string, origin: string): JoinTarget {
   const url = new URL(source);
   if (
     url.origin !== origin ||
-    url.username ||
-    url.password ||
-    url.pathname !== "/join-team" ||
-    url.search ||
+    source !== `${origin}/join-team${url.hash}` ||
     !/^#organization=[0-9a-f-]{36}&invitation=[0-9a-f-]{36}$/.test(url.hash)
   )
     throw new Error("Invalid team invitation link.");
@@ -46,7 +43,7 @@ export function takeJoinFragment(
   replace: (path: string) => void,
 ): JoinTarget | undefined {
   if (url.pathname !== "/join-team") return undefined;
-  if (url.hash) replace(url.pathname);
+  if (url.href !== `${url.origin}${url.pathname}`) replace(url.pathname);
   return parseJoinLink(url.href, url.origin);
 }
 
@@ -165,12 +162,20 @@ export class InvitationOperation {
   get hasSecret() {
     return this.#state !== "disposed";
   }
+  get issued() {
+    return this.kind === "create" && this.#state === "confirmed"
+      ? this.#result as TeamInvitationResource
+      : undefined;
+  }
+  get canReveal() {
+    return this.issued?.data.status === "pending";
+  }
   get link(): string {
     return `${this.origin}/join-team#organization=${this.organization}&invitation=${this.invitation}`;
   }
   revealPassword(): string {
-    if (this.kind !== "create" || this.#state !== "confirmed")
-      throw new Error("Password is unavailable before confirmation.");
+    if (!this.canReveal)
+      throw new Error("Password is only available for confirmed pending invitations.");
     return new TextDecoder("utf-8", { fatal: true }).decode(this.#password);
   }
   async submit(api: TeamApi): Promise<void> {
@@ -180,6 +185,7 @@ export class InvitationOperation {
       api.accountId !== this.account
     )
       throw new Error("Original invitation operation is unavailable.");
+    const unresolved = this.#state === "uncertain";
     this.#state = "pending";
     try {
       const result =
@@ -198,10 +204,13 @@ export class InvitationOperation {
       if (!this.hasSecret) return;
       this.#result = result;
       this.#state = "confirmed";
+      this.#verifier?.fill(0);
+      this.#createPayload = undefined;
+      if (!this.canReveal) this.#password.fill(0);
     } catch (error) {
       if (this.hasSecret)
         this.#state =
-          !(error instanceof RequestFailure) || error.changed
+          unresolved || !(error instanceof RequestFailure) || error.changed
             ? "uncertain"
             : "failed";
       throw error;

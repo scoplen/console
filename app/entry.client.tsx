@@ -14,7 +14,7 @@ import SetupConsoleRoute from "./routes/setup-console";
 import TeamConsoleRoute from "./routes/team-console";
 
 applyStoredAppearance();
-if (window.location.pathname === hostedTeamBindingConsolePath) getBootEntry();
+getBootEntry();
 
 const router = createBrowserRouter([
   { path: "/", Component: TeamConsoleRoute },

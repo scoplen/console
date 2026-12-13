@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 import { Copy, Eye, EyeOff } from "lucide-react";
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { Mark } from "~/components/scoplen/mark";
-import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
+import { Alert, AlertDescription } from "~/components/ui/alert";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "~/components/ui/card";
@@ -35,6 +35,7 @@ export function InvitationPanel({
   initialTarget,
   handle,
   onChanged,
+  onClose,
   onFailure,
   onBusy,
   confirm,
@@ -47,6 +48,7 @@ export function InvitationPanel({
   initialTarget?: JoinTarget;
   handle: RefObject<InvitationHandle | null>;
   onChanged: () => Promise<void>;
+  onClose?: (unresolved: boolean) => void;
   onFailure: (failure: unknown) => void;
   onBusy: (busy: boolean) => void;
   confirm: (message: string) => Promise<boolean>;
@@ -58,13 +60,15 @@ export function InvitationPanel({
   const [busy, setBusy] = useState(false);
   const [roles, setRoles] = useState<TeamRole[]>(["member"]);
   const [visible, setVisible] = useState(false);
-  const [target, setTarget] = useState<JoinTarget | undefined>(initialTarget);
   const [preview, setPreview] = useState<TeamInvitationResource | undefined>(
     undefined,
   );
   const [notice, setNotice] = useState("");
   const mounted = useRef(true);
   const running = useRef(false);
+  const heading = useRef<HTMLSpanElement>(null);
+  const password = useRef<HTMLInputElement>(null);
+  const noticeRef = useRef<HTMLDivElement>(null);
 
   const rolesText: Record<string, string> = {
     administrator: t("Administrator", "管理员"),
@@ -107,11 +111,20 @@ export function InvitationPanel({
 
   const pending = operation.current;
 
+  useLayoutEffect(() => {
+    if (!version || busy) return;
+    if (notice) noticeRef.current?.focus();
+    else if (preview && password.current && !password.current.disabled)
+      password.current.focus();
+    else heading.current?.focus();
+  }, [version]);
+
   async function act(run: () => Promise<void>) {
     if (running.current || disabled) return;
     running.current = true;
     setBusy(true);
     onBusy(true);
+    onFailure(undefined);
     setNotice("");
     try {
       await run();
@@ -131,17 +144,27 @@ export function InvitationPanel({
     const current = operation.current;
     if (!current) return;
     await current.submit(api);
-    if (!mounted.current) return;
+    if (
+      !mounted.current ||
+      current !== operation.current ||
+      current.state !== "confirmed"
+    )
+      return;
     setNotice(
-      current.kind === "create"
+      current.issued && !current.canReveal
         ? t(
-            "Invitation created. Share its link and separate password with the named recipient.",
-            "邀请已创建。请将链接及单独的邀请密码分享给指定接收者。",
+            `Invitation creation confirmed. Current status is ${statusesText[current.issued.data.status]}. No password is available.`,
+            `邀请创建已确认。当前状态为“${statusesText[current.issued.data.status]}”，不再显示密码。`,
           )
-        : t(
-            "Acceptance confirmed. The team list shows your current membership; the receipt confirms only the original acceptance.",
-            "已确认接受邀请。团队列表显示当前成员资格；回执仅确认原接受操作。",
-          ),
+        : current.kind === "create"
+          ? t(
+              "Invitation created. Share its link and separate password with the named recipient.",
+              "邀请已创建。请将链接及单独的邀请密码分享给指定接收者。",
+            )
+          : t(
+              "Acceptance confirmed. Check the team list for your current membership.",
+              "已确认接受邀请。请在团队列表中查看当前成员资格。",
+            ),
     );
     await onChanged();
   }
@@ -156,24 +179,30 @@ export function InvitationPanel({
       ))
     )
       return;
+    const unresolved = operation.current?.state === "uncertain";
     operation.current?.dispose();
     operation.current = undefined;
+    setPreview(undefined);
     setVisible(false);
+    onFailure(undefined);
     setVersion((value) => value + 1);
     setNotice("");
+    onClose?.(unresolved);
   }
 
   return (
     <Card className="scoplen-rise" data-operation-version={version}>
       <CardHeader>
-        <CardTitle>
-          {pending
-            ? pending.kind === "create"
-              ? t("Captured invitation", "已保留的邀请")
-              : t("Captured acceptance", "已保留的接受操作")
-            : organization
-              ? t("Invite by username", "通过用户名邀请")
-              : t("Join a team", "加入团队")}
+        <CardTitle as="h2">
+          <span ref={heading} tabIndex={-1}>
+            {pending
+              ? pending.kind === "create"
+                ? t("Captured invitation", "已保留的邀请")
+                : t("Captured acceptance", "已保留的接受操作")
+              : organization
+                ? t("Invite by username", "通过用户名邀请")
+                : t("Join a team", "加入团队")}
+          </span>
         </CardTitle>
         <Mark
           size="1.5rem"
@@ -182,14 +211,20 @@ export function InvitationPanel({
         />
       </CardHeader>
       <CardContent>
-        <fieldset disabled={disabled} className="m-0 border-0 p-0">
+        <fieldset disabled={disabled} className="m-0 min-w-0 border-0 p-0 wrap-anywhere">
           <FieldGroup>
             {pending ? (
               <>
                 <p className="select-text m-0 font-mono text-xs text-muted-foreground">
                   {pending.invitation}
                 </p>
+                {pending.kind === "create" ? (
+                  <p className="m-0 text-sm">
+                    {t("Recipient", "接收者")} <bdi>{pending.recipient}</bdi>
+                  </p>
+                ) : null}
                 <Alert
+                  className="text-foreground"
                   variant={
                     pending.state === "uncertain" ? "destructive" : "info"
                   }
@@ -200,14 +235,19 @@ export function InvitationPanel({
                           "The server confirmed this operation.",
                           "服务器已确认此操作。",
                         )
-                      : t(
-                          "The original ID, key and exact payload remain in this tab. Confirm only this captured operation; no replacement is generated.",
-                          "原 ID、操作键及精确请求仍保留在此标签页。只能确认原操作，不会生成替代请求。",
-                        )}
+                      : pending.state === "uncertain"
+                        ? t(
+                            "The original outcome is still unknown. This tab keeps the original request for explicit confirmation. A later refusal cannot confirm whether the first request succeeded.",
+                            "原操作结果仍未确认。此标签页保留了原请求供你明确确认。后续请求被拒绝也无法判断首次请求是否成功。",
+                          )
+                        : t(
+                            "This tab keeps the original request. Confirm it to use the same invitation ID and operation key.",
+                            "此标签页保留了原请求。确认时会使用相同的邀请 ID 和操作键。",
+                          )}
                   </AlertDescription>
                 </Alert>
 
-                {pending.kind === "create" && pending.state === "confirmed" ? (
+                {pending.canReveal ? (
                   <div className="flex flex-col gap-3 rounded-lg border-(length:--scoplen-border-width) border-border bg-inset/35 p-4">
                     <FormField label={t("Invitation link", "邀请链接")}>
                       <Input
@@ -221,6 +261,7 @@ export function InvitationPanel({
                       <Button
                         variant="secondary"
                         size="sm"
+                        className="h-auto min-h-8 max-w-full whitespace-normal"
                         disabled={busy}
                         onClick={() => setVisible((value) => !value)}
                       >
@@ -274,6 +315,7 @@ export function InvitationPanel({
                     <Button
                       variant="primary"
                       busy={busy}
+                      className="h-auto min-h-9 max-w-full whitespace-normal"
                       disabled={!pending.canRetry}
                       onClick={() => void act(submitOriginal)}
                     >
@@ -284,6 +326,7 @@ export function InvitationPanel({
                   ) : null}
                   <Button
                     variant="ghost"
+                    className="h-auto min-h-9 max-w-full whitespace-normal"
                     disabled={busy}
                     onClick={() => void dismiss()}
                   >
@@ -291,8 +334,8 @@ export function InvitationPanel({
                   </Button>
                 </div>
 
-                {!pending.canRetry && pending.state !== "confirmed" ? (
-                  <Alert variant="destructive">
+                {!busy && !pending.canRetry && pending.state !== "confirmed" ? (
+                  <Alert variant="destructive" className="text-foreground">
                     <AlertDescription>
                       {t(
                         "The original receipt window ended. Review current invitations or memberships. Their current state cannot confirm the lost operation.",
@@ -337,7 +380,7 @@ export function InvitationPanel({
                     <Input
                       name="recipient"
                       required
-                      pattern="[a-z0-9][a-z0-9._-]{2,63}"
+                      pattern="[a-z0-9][a-z0-9._\-]{2,63}"
                       autoCapitalize="none"
                       spellCheck={false}
                       disabled={busy}
@@ -349,11 +392,12 @@ export function InvitationPanel({
                     ownerAllowed={ownerAllowed}
                     disabled={busy}
                   />
-                  <div>
+                  <div className="flex flex-wrap gap-2">
                     <Button
                       type="submit"
                       variant="primary"
                       busy={busy}
+                      className="h-auto min-h-9 max-w-full whitespace-normal"
                       disabled={roles.length === 0}
                     >
                       {busy
@@ -363,6 +407,11 @@ export function InvitationPanel({
                             "创建指定接收者的邀请",
                           )}
                     </Button>
+                    {onClose ? (
+                      <Button disabled={busy} onClick={() => onClose(false)}>
+                        {t("Cancel", "取消")}
+                      </Button>
+                    ) : null}
                   </div>
                 </FieldGroup>
               </form>
@@ -375,6 +424,7 @@ export function InvitationPanel({
                       new FormData(event.currentTarget).get("link"),
                     );
                     void act(async () => {
+                      setPreview(undefined);
                       let next: JoinTarget;
                       try {
                         next = parseJoinLink(source, api.transport.origin);
@@ -385,9 +435,9 @@ export function InvitationPanel({
                         next.organization,
                         next.invitation,
                       );
+                      if (!mounted.current) return;
                       if (result.data.recipient_account_id !== api.accountId)
-                        throw new Error("invalid_recipient");
-                      setTarget(next);
+                        throw new RequestFailure("organization.not_found", 404);
                       setPreview(result);
                     });
                   }}
@@ -397,6 +447,7 @@ export function InvitationPanel({
                       <Input
                         name="link"
                         type="url"
+                        onChange={() => setPreview(undefined)}
                         className="font-mono text-xs"
                         required
                         defaultValue={
@@ -419,7 +470,7 @@ export function InvitationPanel({
                   </FieldGroup>
                 </form>
 
-                {preview && target ? (
+                {preview ? (
                   <form
                     className="rounded-lg border-(length:--scoplen-border-width) border-border bg-inset/35 p-4"
                     onSubmit={(event) => {
@@ -427,14 +478,14 @@ export function InvitationPanel({
                       const input = event.currentTarget.elements.namedItem(
                         "password",
                       ) as HTMLInputElement;
-                      const password = input.value;
+                      const entered = input.value;
                       input.value = "";
                       void act(async () => {
                         operation.current = await InvitationOperation.accept(
                           api,
                           shared,
-                          target,
-                          password,
+                          { organization: preview.data.organization_id, invitation: preview.id },
+                          entered,
                         );
                         if (!mounted.current) {
                           operation.current.dispose();
@@ -469,6 +520,7 @@ export function InvitationPanel({
                       >
                         <Input
                           name="password"
+                          ref={password}
                           type="password"
                           autoComplete="off"
                           maxLength={8}
@@ -482,6 +534,7 @@ export function InvitationPanel({
                         <Button
                           type="submit"
                           variant="primary"
+                          className="h-auto min-h-9 max-w-full whitespace-normal"
                           disabled={busy || preview.data.status !== "pending"}
                         >
                           {t("Accept this team invitation", "接受此团队邀请")}
@@ -502,9 +555,8 @@ export function InvitationPanel({
 
             {notice ? (
               <Alert variant="info" role="status">
-                <AlertTitle>{t("Status", "状态")}</AlertTitle>
                 <AlertDescription className="select-text">
-                  {notice}
+                  <div ref={noticeRef} tabIndex={-1}>{notice}</div>
                 </AlertDescription>
               </Alert>
             ) : null}
