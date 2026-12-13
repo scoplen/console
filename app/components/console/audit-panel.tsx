@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
-import { CheckCircle2, RefreshCw, Search, ShieldAlert } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { CheckCircle2, ChevronRight, RefreshCw, Search, ShieldAlert } from "lucide-react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { EmptyState } from "~/components/scoplen/empty-state";
 import { Segmented } from "~/components/scoplen/segmented";
-import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
+import { Alert, AlertDescription } from "~/components/ui/alert";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "~/components/ui/card";
+import { Card, CardContent, CardHeader } from "~/components/ui/card";
 import { FieldGroup, FormField } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
 import { useLocale } from "~/lib/locale";
@@ -19,6 +19,13 @@ import {
 } from "~/lib/protocol/audit";
 import type { AuditEvent, AuditVerification } from "~/lib/protocol/generated/api";
 import { RequestFailure, type AccountTransport } from "~/lib/protocol/team";
+
+function sessionEnded(error: RequestFailure) {
+  return (
+    error.status === 401 ||
+    ["sign_in_required", "session_ended", "refresh_sign_in_required"].includes(error.code)
+  );
+}
 
 export function AuditPanel({
   transport,
@@ -43,8 +50,23 @@ export function AuditPanel({
   const [verified, setVerified] = useState<AuditVerification>();
   const generation = useRef(0);
   const running = useRef(false);
+  const timeline = useRef<HTMLOListElement>(null);
+  const emptyHeading = useRef<HTMLHeadingElement>(null);
+  const problem = useRef<HTMLParagraphElement>(null);
+  const verification = useRef<HTMLHeadingElement>(null);
+  const focusAfter = useRef<number | "verify" | null>(null);
   const locked = disabled || busy;
   const unknown = t("Unknown / not recorded", "未知／未记录");
+
+  useLayoutEffect(() => {
+    if (locked || focusAfter.current === null) return;
+    const target = focusAfter.current;
+    focusAfter.current = null;
+    if (failure !== undefined) problem.current?.focus();
+    else if (target === "verify") verification.current?.focus();
+    else if (!items.length) emptyHeading.current?.focus();
+    else timeline.current?.children[target]?.querySelector("summary")?.focus();
+  });
 
   const outcomeNames = {
     success: t("Success", "成功"),
@@ -60,21 +82,33 @@ export function AuditPanel({
     unknown: t("Unknown", "未知"),
   };
 
-  async function read(action: () => Promise<void>, clear: () => void) {
+  async function read(
+    action: (current: () => boolean) => Promise<void>,
+    clear: () => void,
+  ) {
     if (running.current) return;
     running.current = true;
     setBusy(true);
     setFailure(undefined);
     const ticket = ++generation.current;
+    const session = transport.sessionGeneration;
     try {
-      await action();
+      await action(() => {
+        if (ticket !== generation.current) return false;
+        if (transport.sessionGeneration !== session)
+          throw new RequestFailure("session_ended");
+        return true;
+      });
     } catch (error) {
       if (ticket === generation.current) {
-        setFailure(error);
+        const failure = transport.sessionGeneration === session
+          ? error
+          : new RequestFailure("session_ended");
+        setFailure(failure);
         clear();
         if (
-          error instanceof RequestFailure &&
-          [401, 403, 404].includes(error.status)
+          failure instanceof RequestFailure &&
+          (sessionEnded(failure) || failure.status === 403 || failure.status === 404)
         ) {
           setItems([]);
           setNext(null);
@@ -90,10 +124,10 @@ export function AuditPanel({
     }
   }
 
-  async function load(selected: AuditFilters, cursor?: string) {
+  async function load(selected: AuditFilters, cursor?: string, initial = false) {
     await read(
-      async () => {
-        const ticket = generation.current;
+      async (current) => {
+        focusAfter.current = initial ? null : cursor ? items.length : 0;
         if (!cursor) {
           setItems([]);
           setNext(null);
@@ -101,7 +135,7 @@ export function AuditPanel({
           setVerified(undefined);
         }
         const page = await api.list(organization, selected, cursor);
-        if (ticket !== generation.current) return;
+        if (!current()) return;
         setItems((previous) =>
           cursor ? [...previous, ...page.items] : page.items,
         );
@@ -116,7 +150,11 @@ export function AuditPanel({
   }
 
   useEffect(() => {
-    void load(emptyAuditFilters());
+    setFilters(emptyAuditFilters());
+    setApplied(emptyAuditFilters());
+    setFrom("");
+    setTo("");
+    void load(emptyAuditFilters(), undefined, true);
     return () => {
       generation.current++;
       running.current = false;
@@ -156,14 +194,7 @@ export function AuditPanel({
     }
     if (error instanceof RequestFailure) {
       const reference = error.requestId ? ` (${error.requestId})` : "";
-      if (
-        error.status === 401 ||
-        [
-          "sign_in_required",
-          "session_ended",
-          "refresh_sign_in_required",
-        ].includes(error.code)
-      )
+      if (sessionEnded(error))
         return (
           t(
             "Your session has ended. Sign in again to read this team's audit.",
@@ -225,6 +256,16 @@ export function AuditPanel({
 
   return (
     <div className="flex flex-col gap-5" aria-busy={busy}>
+      {import.meta.env.DEV && transport.origin === "https://demo.scoplen.internal" ? (
+        <Alert variant="info">
+          <AlertDescription>
+            {t(
+              "Sample audit data. Range results illustrate the controls. No deployment signatures are checked here.",
+              "此处使用示例审计数据，区间结果仅用于演示操作，未检查真实部署的签名。",
+            )}
+          </AlertDescription>
+        </Alert>
+      ) : null}
       <p className="select-text m-0 text-sm text-muted-foreground">
         {t(
           "Read the team's recorded activity and verify original event intervals. Unknown attribution stays unknown; event details do not resolve historical actors to current usernames.",
@@ -240,7 +281,7 @@ export function AuditPanel({
               if (!locked) void load({ ...filters });
             }}
           >
-            <fieldset disabled={locked} className="m-0 border-0 p-0">
+            <fieldset disabled={locked} className="m-0 min-w-0 border-0 p-0">
               <FieldGroup>
                 <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                   <FormField
@@ -355,9 +396,11 @@ export function AuditPanel({
       </Card>
 
       {failure !== undefined ? (
-        <Alert variant="destructive" role="alert">
+        <Alert variant="destructive" role="alert" className="text-foreground">
           <AlertDescription className="select-text">
-            {feedback(failure)}
+            <p ref={problem} tabIndex={-1} className="m-0">
+              {feedback(failure)}
+            </p>
           </AlertDescription>
         </Alert>
       ) : null}
@@ -370,7 +413,7 @@ export function AuditPanel({
 
       {loaded && items.length === 0 ? (
         <EmptyState>
-          <h2 className="ui-display m-0 text-lg text-foreground">
+          <h2 ref={emptyHeading} tabIndex={-1} className="ui-display m-0 text-lg text-foreground">
             {t("No matching events", "没有匹配事件")}
           </h2>
           <p className="mt-2 mb-0 max-w-sm">
@@ -383,6 +426,7 @@ export function AuditPanel({
       ) : null}
 
       <ol
+        ref={timeline}
         className="m-0 flex list-none flex-col gap-2 p-0"
         aria-label={t("Audit timeline, newest first", "审计时间线，由新到旧")}
       >
@@ -391,9 +435,10 @@ export function AuditPanel({
             key={item.sequence}
             className="ui-surface overflow-hidden px-4 py-3"
           >
-            <details>
+            <details className="group">
               <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2 text-sm">
                 <span className="flex min-w-0 items-center gap-2 font-medium text-foreground">
+                  <ChevronRight aria-hidden="true" className="size-4 shrink-0 group-open:rotate-90" />
                   <span className="font-mono text-xs text-primary">
                     #{item.sequence}
                   </span>
@@ -424,6 +469,7 @@ export function AuditPanel({
               <dl className="select-text mt-3 mb-0 grid gap-2 border-t border-border pt-3 text-xs sm:grid-cols-2">
                 {[
                   [t("Category", "分类"), categoryNames[item.category]],
+                  [t("Event class", "事件类别"), item.event_class ?? unknown],
                   [
                     t("Recorded actor Account ID", "已记录的操作者账号 ID"),
                     item.actor_account_id ?? unknown,
@@ -472,13 +518,11 @@ export function AuditPanel({
       ) : null}
 
       <Card aria-labelledby="audit-verify-heading">
-        <CardHeader>
-          <CardTitle>
-            <span id="audit-verify-heading">
-              {t("Verify a sequence range", "验证序号区间")}
-            </span>
-          </CardTitle>
-          <Badge variant="outline">Ed25519 Checkpoint</Badge>
+        <CardHeader className="flex flex-wrap items-center justify-between gap-2">
+          <h2 id="audit-verify-heading" className="ui-display m-0 text-base leading-snug">
+            {t("Verify a sequence range", "验证序号区间")}
+          </h2>
+          <Badge variant="outline">{t("Ed25519 checkpoint", "Ed25519 检查点")}</Badge>
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
           <p className="select-text m-0 text-xs leading-relaxed text-muted-foreground">
@@ -492,12 +536,12 @@ export function AuditPanel({
               event.preventDefault();
               if (locked) return;
               void read(
-                async () => {
+                async (current) => {
+                  focusAfter.current = "verify";
                   setVerified(undefined);
                   const selected = auditRange(from.trim(), to.trim());
-                  const ticket = generation.current;
                   const result = await api.verify(organization, selected);
-                  if (ticket === generation.current) setVerified(result);
+                  if (current()) setVerified(result);
                 },
                 () => setVerified(undefined),
               );
@@ -548,20 +592,25 @@ export function AuditPanel({
             <Alert
               variant={verified.valid ? "info" : "destructive"}
               role="status"
+              className="text-foreground"
             >
-              <AlertTitle className="flex items-center gap-2">
+              <h3
+                ref={verification}
+                tabIndex={-1}
+                className="m-0 flex items-center gap-2 text-sm font-semibold leading-snug"
+              >
                 {verified.valid ? (
                   <CheckCircle2
                     aria-hidden="true"
                     className="size-4 text-primary"
                   />
                 ) : (
-                  <ShieldAlert aria-hidden="true" className="size-4" />
+                  <ShieldAlert aria-hidden="true" className="size-4 text-attention" />
                 )}
                 {verified.valid
                   ? t("Hash chain verified", "哈希链验证通过")
                   : t("Hash chain verification failed", "哈希链验证失败")}
-              </AlertTitle>
+              </h3>
               <AlertDescription className="select-text flex flex-col gap-2">
                 <p className="m-0">
                   {t("Sequence interval", "序号区间")}:{" "}
@@ -572,7 +621,7 @@ export function AuditPanel({
                   {verified.checked_events}
                 </p>
                 {!verified.valid ? (
-                  <p className="m-0 text-attention">
+                  <p className="m-0 font-medium">
                     {t("First failed sequence", "首个失败序号")}:{" "}
                     {verified.failure_sequence}.{" "}
                     {t(
@@ -601,7 +650,7 @@ export function AuditPanel({
                         </time>
                       </p>
                     ) : (
-                      <p className="m-0 text-attention">
+                      <p className="m-0 font-medium">
                         {t(
                           "No checkpoint is included in this interval. Extend the selection or verify adjacent intervals to examine further signature evidence.",
                           "本区间内没有检查点。可扩大选择或验证相邻区间以查看进一步的签名证据。",
@@ -609,7 +658,7 @@ export function AuditPanel({
                       </p>
                     )}
                     {verified.uncheckpointed_from_sequence ? (
-                      <p className="m-0 text-attention">
+                      <p className="m-0 font-medium">
                         {t(
                           "Not covered by a checkpoint in this interval",
                           "未被本区间内检查点覆盖",

@@ -81,6 +81,22 @@ Dismissal, locking or reloading loses the in-memory password. Review the
 current invitations and explicitly revoke the selected pending invitation
 before replacing it. An uncertain revocation requires **Refresh view**.
 
+### Team audit
+
+Select a team and open **Audit** with an account that has permission to read
+its audit events. **Search audit** applies the filters. **Refresh results**
+and **Load earlier events** keep the last applied filters. Expand an event to
+see its recorded actor IDs, resource and hashes. Missing attribution remains
+unknown.
+
+**Verify range** checks all events between the two sequence numbers, including
+events hidden by filters. Choose a contiguous interval of up to 4,096 events.
+The result distinguishes hash-chain integrity from coverage by a signed
+checkpoint. A failed request provides no integrity result.
+
+The local development preview uses sample events and illustrative checkpoint
+results. It cannot verify a deployment's signatures.
+
 ### Connect EvenRel
 
 In **Team settings**, open **Connect EvenRel** and save the exact HTTPS issuer
