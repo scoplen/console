@@ -151,6 +151,13 @@ function name(value: unknown): string {
     throw new Error("Invalid response name.");
   return result;
 }
+function teamName(value: string): string {
+  try {
+    return name(value);
+  } catch {
+    throw new RequestFailure("invalid_team_name");
+  }
+}
 function username(value: unknown): string {
   const result = text(value);
   if (!/^[a-z0-9][a-z0-9._-]{2,63}$/.test(result))
@@ -497,25 +504,39 @@ export class TeamApi {
     return result;
   }
   async createTeam(name: string, key: string): Promise<OrganizationResource> {
+    const login = this.transport.sessionGeneration;
     const reply = await this.transport.request("POST", "/api/v1/orgs", {
-      body: { data: { name } },
+      body: { data: { name: teamName(name) } },
       key,
       success: 201,
       maximum: 4_096,
     });
+    if (login !== this.transport.sessionGeneration)
+      throw new RequestFailure("session_changed", 0, true);
     return parseOrganization(reply.value, this.accountId, reply.etag);
   }
   async rename(
     org: OrganizationResource,
     name: string,
   ): Promise<OrganizationResource> {
+    if (org.data.membership.account_id !== this.accountId)
+      throw new RequestFailure("session_changed");
+    const login = this.transport.sessionGeneration;
     const reply = await this.transport.request("PATCH", orgPath(org.id), {
-      body: { data: { name } },
+      body: { data: { name: teamName(name) } },
       etag: org.etag,
       maximum: 4_096,
     });
+    if (login !== this.transport.sessionGeneration)
+      throw new RequestFailure("session_changed", 0, true);
     const result = parseOrganization(reply.value, this.accountId, reply.etag);
-    if (result.id !== org.id) throw new Error("Mismatched organization.");
+    if (
+      result.id !== org.id ||
+      result.data.membership.id !== org.data.membership.id ||
+      result.data.name !== name ||
+      (name !== org.data.name && result.etag === org.etag)
+    )
+      throw new Error("Mismatched organization edit.");
     return result;
   }
   async invitations(org: string, cursor?: string): Promise<TeamInvitationPage> {
@@ -547,6 +568,7 @@ export class TeamApi {
     const result = parseInvitation(reply.value, org, reply.etag);
     if (
       result.id !== body.invitation_id ||
+      result.data.issuer_account_id !== this.accountId ||
       result.data.recipient_username !== body.recipient_username ||
       [...result.data.roles].sort().join() !== [...body.roles].sort().join()
     )
@@ -593,11 +615,26 @@ export class TeamApi {
     );
     return parsePage(value, (item) => parseMember(item, org), cursor);
   }
+  async member(org: string, selected: TeamMemberResource): Promise<TeamMemberResource> {
+    if (selected.data.organization_id !== org)
+      throw new Error("Mismatched member selection.");
+    const reply = await this.transport.request(
+      "GET",
+      `${orgPath(org)}/members/${uuid(selected.id)}`,
+      { maximum: 4_096 },
+    );
+    const result = parseMember(reply.value, org, reply.etag);
+    if (result.id !== selected.id || result.data.account_id !== selected.data.account_id)
+      throw new Error("Mismatched member result.");
+    return result;
+  }
   async updateMember(
     org: string,
     member: TeamMemberResource,
     body: TeamMemberUpdateRequest,
   ): Promise<TeamMemberResource> {
+    if (member.data.organization_id !== org || member.data.status === "removed")
+      throw new Error("Invalid member selection.");
     const reply = await this.transport.request(
       "PATCH",
       `${orgPath(org)}/members/${uuid(member.id)}`,
@@ -606,7 +643,9 @@ export class TeamApi {
     const result = parseMember(reply.value, org, reply.etag);
     if (
       result.id !== member.id ||
-      result.data.account_id !== member.data.account_id
+      result.data.account_id !== member.data.account_id ||
+      result.data.status !== body.status ||
+      [...result.data.roles].sort().join() !== [...body.roles].sort().join()
     )
       throw new Error("Mismatched member result.");
     return result;
@@ -625,11 +664,16 @@ export class TeamApi {
     org: OrganizationResource,
     key: string,
   ): Promise<TeamDissolutionReceipt> {
+    if (org.data.membership.account_id !== this.accountId)
+      throw new RequestFailure("session_changed");
+    const login = this.transport.sessionGeneration;
     const { value } = await this.transport.request(
       "POST",
       `${orgPath(org.id)}/dissolve`,
       { body: { organization_id: org.id }, key, etag: org.etag, maximum: 512 },
     );
+    if (login !== this.transport.sessionGeneration)
+      throw new RequestFailure("session_changed", 0, true);
     const input = object(value);
     if (uuid(input.organization_id) !== org.id)
       throw new Error("Mismatched dissolution receipt.");
@@ -649,6 +693,23 @@ export class TeamApi {
       { maximum: 8_388_608 },
     );
     return parsePage(value, (item) => parseCollection(kind, item), cursor);
+  }
+  async readResource<K extends CollectionKind>(
+    org: string,
+    kind: K,
+    id: string,
+  ): Promise<ResourcesByKind[K]> {
+    const generation = this.transport.sessionGeneration;
+    const reply = await this.transport.request(
+      "GET",
+      `${orgPath(org)}/${kind}/${uuid(id)}`,
+      { maximum: kind === "groups" || kind === "policies" ? 262_144 : 2_097_152 },
+    );
+    if (generation !== this.transport.sessionGeneration)
+      throw new RequestFailure("session_changed");
+    const result = parseCollection(kind, reply.value, reply.etag);
+    if (result.id !== id) throw new Error("Mismatched resource result.");
+    return result;
   }
   async save<K extends CollectionKind>(
     org: string,

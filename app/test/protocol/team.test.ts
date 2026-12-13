@@ -7,6 +7,7 @@ import {
   operationId,
   parseCollection,
   parseInvitation,
+  parseMember,
   parseOrganization,
   parsePage,
   type AccountTransport,
@@ -114,6 +115,41 @@ test("team discovery binds the current account and preserves unknown role displa
     ).data.membership.roles[0],
     "future_role",
   );
+});
+
+test("member review binds the team, account, membership and exact HTTP version", async () => {
+  const transport = new Transport();
+  const api = new TeamApi(transport);
+  const selected = parseMember({
+    ...meta(member),
+    data: { organization_id: org, account_id: account, username: "ada", roles: ["member"], status: "active" },
+  }, org);
+  await assert.rejects(api.member(host, selected));
+  await assert.rejects(api.updateMember(host, selected, { roles: ["member"], status: "active" }));
+  assert.equal(transport.calls.length, 0);
+  const current = { ...selected, etag: '"v2"' };
+  transport.response = { value: current, etag: current.etag };
+  assert.deepEqual(await api.member(org, selected), current);
+  assert.deepEqual(transport.calls[0], {
+    method: "GET", path: `/api/v1/orgs/${org}/members/${member}`, options: { maximum: 4_096 },
+  });
+  for (const value of [
+    { ...current, id: host },
+    { ...current, etag: '"v1"' },
+    { ...current, data: { ...current.data, account_id: profile } },
+    { ...current, data: { ...current.data, organization_id: key } },
+  ]) {
+    transport.response = { value, etag: current.etag };
+    await assert.rejects(api.member(org, selected));
+  }
+  const update = { roles: ["member" as const, "approver" as const], status: "suspended" as const };
+  const updated = { ...current, data: { ...current.data, ...update, roles: ["approver", "member"] } };
+  transport.response = { value: updated, etag: updated.etag };
+  assert.deepEqual(await api.updateMember(org, current, update), updated);
+  for (const changed of [{ status: "active" }, { roles: ["owner"] }, { account_id: host }]) {
+    transport.response = { value: { ...updated, data: { ...updated.data, ...changed } }, etag: updated.etag };
+    await assert.rejects(api.updateMember(org, current, update));
+  }
 });
 
 test("live pages reject duplicates, descending IDs and forged continuation", () => {
@@ -231,10 +267,85 @@ test("invitation resources are bound to the target team without accepting secret
   );
 });
 
+test("reviewing one record binds its team, id, HTTP ETag and login generation", async () => {
+  const transport = Object.assign(new Transport(), { sessionGeneration: 1 });
+  const api = new TeamApi(transport);
+  const item = {
+    ...meta(host),
+    data: { schema: 1, fields: { name: "Reviewed", address: "example.com" } },
+  };
+  transport.response = { value: item, etag: item.etag };
+  assert.deepEqual(await api.readResource(org, "hosts", host), item);
+  assert.deepEqual(transport.calls[0], {
+    method: "GET",
+    path: `/api/v1/orgs/${org}/hosts/${host}`,
+    options: { maximum: 2_097_152 },
+  });
+  await assert.rejects(api.readResource(org, "hosts", profile));
+  for (const etag of [null, '"v2"']) {
+    transport.response = { value: item, etag };
+    await assert.rejects(api.readResource(org, "hosts", host));
+  }
+  transport.response = { value: item, etag: item.etag };
+  const late = api.readResource(org, "hosts", host);
+  transport.sessionGeneration++;
+  await assert.rejects(late, { code: "session_changed" });
+});
+
+test("checks the exact team name before writing and binds name replies to the reviewed membership", async () => {
+  const transport = Object.assign(new Transport(), { sessionGeneration: 1 });
+  const api = new TeamApi(transport);
+  api.accountId = account;
+  const reviewed = parseOrganization(team, account);
+  for (const invalid of ["", " leading", "trailing\u3000", "tab\tname", "界".repeat(43), "\ud800"]) {
+    await assert.rejects(api.createTeam(invalid, key), { code: "invalid_team_name" });
+    await assert.rejects(api.rename(reviewed, invalid), { code: "invalid_team_name" });
+  }
+  assert.equal(transport.calls.length, 0);
+  const exact = "界".repeat(41) + "e\u0301ab";
+  const updated = { ...team, etag: '"v2"', data: { ...team.data, name: exact } };
+  for (const value of [
+    team,
+    { ...updated, id: host },
+    { ...updated, etag: team.etag },
+    { ...updated, data: { ...updated.data, name: exact.normalize("NFC") } },
+    { ...updated, data: { ...updated.data, membership: { ...team.data.membership, id: host } } },
+  ]) {
+    transport.response = { value, etag: value.etag };
+    await assert.rejects(api.rename(reviewed, exact));
+  }
+  transport.response = { value: updated, etag: updated.etag };
+  assert.equal((await api.rename(reviewed, exact)).data.name, exact);
+  const late = api.rename(reviewed, exact);
+  transport.sessionGeneration++;
+  await assert.rejects(late, { code: "session_changed" });
+});
+
+test("drops late team receipts without applying them to a new sign-in", async () => {
+  const transport = Object.assign(new Transport(), { sessionGeneration: 1 });
+  const api = new TeamApi(transport);
+  api.accountId = account;
+  const create = api.createTeam("Operations", key);
+  transport.sessionGeneration++;
+  await assert.rejects(create, { code: "session_changed", changed: true });
+  transport.response = { value: { organization_id: org, dissolved_at: timestamp }, etag: null };
+  const dissolve = api.dissolve(team, key);
+  transport.sessionGeneration++;
+  await assert.rejects(dissolve, { code: "session_changed", changed: true });
+  api.accountId = profile;
+  await assert.rejects(api.dissolve(team, key), { code: "session_changed" });
+  await assert.rejects(api.rename(team, "Other name"), { code: "session_changed" });
+  assert.equal(transport.calls.length, 2);
+});
+
 test("public facade sends original resource ETags and caller-owned create IDs/keys", async () => {
   const transport = new Transport(),
     api = new TeamApi(transport);
   api.accountId = account;
+  transport.response = {
+    value: { ...team, etag: '"v2"', data: { ...team.data, name: "Operations East" } },
+    etag: '"v2"',
+  };
   await api.rename(parseOrganization(team, account), "Operations East");
   assert.deepEqual(transport.calls[0], {
     method: "PATCH",

@@ -8,6 +8,11 @@ export function requestFeedback(failure: unknown, t: Translate): string {
       "The response could not be verified. A mutation may have completed. Keep any captured original operation for explicit confirmation; for other edits, refresh and review current state before another action.",
       "无法验证响应，修改可能已经完成。若保留了原操作，请显式确认；其他编辑应先刷新并检查当前状态，再进行操作。",
     );
+  if (failure.code === "invalid_team_name")
+    return t(
+      "Enter a team name of 1 to 128 UTF-8 bytes. Remove control characters and spaces at either end.",
+      "团队名称需为 1 至 128 个 UTF-8 字节，不能含控制字符或首尾空白。",
+    );
   const message =
     failure.code === "invitation_preparation_failed"
       ? t(
@@ -49,7 +54,8 @@ export function requestFeedback(failure: unknown, t: Translate): string {
                         "The invitation could not be issued or accepted. Check the exact recipient username, separate password, current invitation and issuer authority. The server does not disclose which check failed.",
                         "无法创建或接受邀请。请检查精确接收者用户名、单独密码、当前邀请及邀请者权限。服务器不会披露具体失败条件。",
                       )
-                    : failure.code === "auth.authentication_required" ||
+                    : failure.code === "session_changed" ||
+                        failure.code === "auth.authentication_required" ||
                         failure.code === "sign_in_required"
                       ? t(
                           "This session could not be verified. Keep unresolved operations in mind, then lock this tab and sign in again. A new sign-in does not confirm an earlier operation.",
