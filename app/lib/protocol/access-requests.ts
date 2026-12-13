@@ -310,8 +310,10 @@ export class AccessRequestActions {
   reviewRequired = false;
   #active = true;
   #running = false;
+  readonly #session: number | undefined;
   constructor(api: AccessRequestApi) {
     this.api = api;
+    this.#session = api.transport.sessionGeneration;
   }
   dispose(): void {
     this.#active = false;
@@ -322,17 +324,18 @@ export class AccessRequestActions {
     this.reviewRequired = true;
   }
   reviewed(): void {
-    this.current();
+    this.assertCurrent();
     this.reviewRequired = false;
   }
-  private current(): void {
+  assertCurrent(): void {
+    if (this.#session !== this.api.transport.sessionGeneration) this.dispose();
     if (!this.#active) throw new RequestFailure("session_changed");
   }
   async decide(
     original: AccessRequestResource,
     decision: RequestDecision,
   ): Promise<AccessRequestResource> {
-    this.current();
+    this.assertCurrent();
     if (this.pending || this.reviewRequired || !requestPending(original))
       throw new Error("Review the current request first.");
     const captured = parseAccessRequest(JSON.stringify(original));
@@ -351,7 +354,7 @@ export class AccessRequestActions {
     return this.attempt(false);
   }
   private async attempt(initial: boolean): Promise<AccessRequestResource> {
-    this.current();
+    this.assertCurrent();
     const intent = this.pending;
     if (!intent || Date.now() >= intent.deadline)
       throw new Error("Original confirmation is unavailable.");
@@ -364,10 +367,11 @@ export class AccessRequestActions {
         intent.decision,
         intent.key,
       );
-      this.current();
+      this.assertCurrent();
       this.pending = undefined;
       return result;
     } catch (error) {
+      this.assertCurrent();
       if (
         initial &&
         this.#active &&

@@ -117,6 +117,25 @@ import** within 24 hours. This reuses the reviewed rows and operation key.
 After discarding a confirmation, refresh and inspect inventory before
 preparing another import.
 
+### Access requests
+
+Open **Requests** to cancel your own pending request or review an item under
+**Approvals**. Review the requester, Host, exact username, duration, reason and
+deadline before approving or denying it. The inbox refreshes every 60 seconds,
+including when empty. An unchanged request stays open. If the request changes
+or leaves the inbox, review its current details before taking further action.
+
+An approval records a time-limited Grant. Current policies still govern new
+connections. **Confirm original action** uses the original decision, key and
+version within 24 hours. Keep the same login and tab open until the result is
+known. Refreshing the inbox alone cannot confirm an earlier action.
+
+Under **Access rules**, choose **Create simple rule** and **Request temporary
+access** to let a member or local group request access to 1–64 Hosts. Review
+the generated Cedar policy before saving. Changes to the subject, permission
+or selected Hosts require a fresh preview. This rule grants no visibility,
+connection or approval permission.
+
 ### Host Grants
 
 Open **Host Grants** in a team to inspect connection permissions. Choose

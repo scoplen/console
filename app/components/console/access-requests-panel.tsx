@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { RefreshCw } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useImperativeHandle, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { useConfirmation } from "~/components/scoplen/dialog";
 import { EmptyState } from "~/components/scoplen/empty-state";
 import { HostEgg } from "~/components/scoplen/host-egg";
@@ -8,7 +8,7 @@ import { Segmented } from "~/components/scoplen/segmented";
 import { Alert, AlertDescription } from "~/components/ui/alert";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "~/components/ui/card";
+import { Card, CardContent, CardHeader } from "~/components/ui/card";
 import { useLocale } from "~/lib/locale";
 import {
   AccessRequestActions,
@@ -26,7 +26,7 @@ import { RequestFailure, type TeamApi } from "~/lib/protocol/team";
 export function RequestPreview({ item }: { item: AccessRequestResource }) {
   const { t } = useLocale();
   return (
-    <dl className="select-text m-0 grid gap-3 rounded-md border border-border bg-inset/35 p-3 text-xs sm:grid-cols-2">
+    <dl className="select-text m-0 grid min-w-0 grid-cols-1 gap-3 rounded-md border border-border bg-inset/35 p-3 text-xs wrap-anywhere @xl:grid-cols-2">
       <div>
         <dt className="text-muted-foreground">
           {t("Requester Account", "申请者账号")}
@@ -43,8 +43,8 @@ export function RequestPreview({ item }: { item: AccessRequestResource }) {
         <dt className="text-muted-foreground">
           {t("Exact remote username", "精确远程用户名")}
         </dt>
-        <dd className="m-0 font-mono text-foreground">
-          {item.data.remote_user}
+        <dd className="m-0 font-mono whitespace-break-spaces text-foreground">
+          <bdi>{item.data.remote_user}</bdi>
         </dd>
       </div>
       <div>
@@ -55,9 +55,9 @@ export function RequestPreview({ item }: { item: AccessRequestResource }) {
           {item.data.duration_seconds.toLocaleString()}
         </dd>
       </div>
-      <div className="sm:col-span-2">
+      <div className="@xl:col-span-2">
         <dt className="text-muted-foreground">{t("Reason", "申请理由")}</dt>
-        <dd className="m-0 text-foreground">{item.data.reason}</dd>
+        <dd className="m-0 whitespace-pre-wrap text-foreground">{item.data.reason}</dd>
       </div>
       <div>
         <dt className="text-muted-foreground">
@@ -122,11 +122,15 @@ export function AccessRequestPanel({
   organization,
   account,
   disabled,
+  handle,
+  onBusy,
 }: {
   teamApi: TeamApi;
   organization: string;
   account: string;
   disabled: boolean;
+  handle: RefObject<{ hasPending(): boolean } | null>;
+  onBusy: (busy: boolean) => void;
 }) {
   const { t } = useLocale();
   const { confirm, dialog } = useConfirmation();
@@ -145,6 +149,13 @@ export function AccessRequestPanel({
   const disabledRef = useRef(disabled);
   disabledRef.current = disabled;
   const heading = useRef<HTMLHeadingElement>(null);
+  const feedback = useRef<HTMLDivElement>(null);
+  const selector = useRef<HTMLDivElement>(null);
+  const opener = useRef<HTMLButtonElement>(null);
+  const refreshButton = useRef<HTMLButtonElement>(null);
+  const focus = useRef<"result" | "selector" | "opener" | null>(null);
+  const polling = useRef(false);
+  const revision = useRef(0);
 
   const pending = workflow.current?.pending;
   const reviewRequired = workflow.current?.reviewRequired ?? false;
@@ -152,9 +163,20 @@ export function AccessRequestPanel({
   const actionable = !blocked && !pending && !reviewRequired;
   const selected = pending?.original ?? review;
 
-  useEffect(() => {
-    if (selected) heading.current?.focus();
-  }, [selected]);
+  useImperativeHandle(handle, () => ({
+    hasPending: () => Boolean(workflow.current?.pending),
+  }), []);
+
+  useLayoutEffect(() => {
+    if (blocked || !focus.current) return;
+    if (focus.current === "selector")
+      selector.current?.querySelector<HTMLInputElement>("input:checked")?.focus();
+    else if (focus.current === "opener" && opener.current?.isConnected)
+      opener.current.focus();
+    else if (failure || notice || (reviewRequired && !pending)) feedback.current?.focus();
+    else (heading.current ?? refreshButton.current)?.focus();
+    focus.current = null;
+  });
 
   const decisionName = (decision: RequestDecision) =>
     ({
@@ -181,13 +203,59 @@ export function AccessRequestPanel({
     epoch: number,
     cursor?: string,
   ) {
+    actions.assertCurrent();
     const page = await actions.api.list(view, cursor);
     if (generation.current !== epoch) return;
+    actions.reviewed();
     setItems((current) => (cursor ? [...current, ...page.items] : page.items));
     setNext(page.next_cursor);
     setReview(undefined);
-    actions.reviewed();
   }
+
+  function failed(error: unknown) {
+    setFailure(error);
+    setReview(undefined);
+    if (error instanceof RequestFailure &&
+        (error.code === "session_changed" || [401, 403, 404].includes(error.status))) {
+      setItems([]);
+      setNext(null);
+    }
+  }
+
+  // Background inbox reads must not take focus or overtake a user action.
+  const refreshInbox = useEffectEvent(async () => {
+    const actions = workflow.current;
+    if (!actions || disabled || running.current || polling.current) return;
+    const ticket = revision.current;
+    polling.current = true;
+    try {
+      actions.assertCurrent();
+      const page = await actions.api.list(view);
+      if (ticket !== revision.current) return;
+      actions.assertCurrent();
+      if (review) {
+        const current = page.next_cursor && review.id > page.next_cursor
+          ? await actions.api.get(review.id)
+          : page.items.find((item) => item.id === review.id);
+        if (ticket !== revision.current) return;
+        actions.assertCurrent();
+        if (!current || current.etag !== review.etag || current.data.status !== review.data.status) {
+          setReview(undefined);
+          setNotice(t(
+            "The request changed or left this view. Review its current details before acting.",
+            "申请已变更或不在当前列表中。请先查看最新申请，再进行操作。",
+          ));
+        }
+      }
+      setItems(page.items);
+      setNext(page.next_cursor);
+      if (!actions.pending && !actions.reviewRequired) setFailure(undefined);
+    } catch (error) {
+      if (ticket === revision.current) failed(error);
+    } finally {
+      if (workflow.current === actions) polling.current = false;
+    }
+  });
 
   async function run(
     action: (actions: AccessRequestActions, epoch: number) => Promise<void>,
@@ -195,27 +263,23 @@ export function AccessRequestPanel({
     const actions = workflow.current;
     const epoch = generation.current;
     if (!actions || running.current || disabledRef.current) return;
+    revision.current++;
     running.current = true;
     setBusy(true);
+    onBusy(true);
     setFailure(undefined);
+    setNotice("");
     try {
+      actions.assertCurrent();
       await action(actions, epoch);
     } catch (error) {
-      if (generation.current === epoch) {
-        setFailure(error);
-        setReview(undefined);
-        if (
-          error instanceof RequestFailure &&
-          [401, 403, 404].includes(error.status)
-        ) {
-          setItems([]);
-          setNext(null);
-        }
-      }
+      if (generation.current === epoch) failed(error);
     } finally {
       if (generation.current === epoch) {
         running.current = false;
+        focus.current = "result";
         setBusy(false);
+        onBusy(false);
         renderPending((value) => value + 1);
       }
     }
@@ -228,7 +292,9 @@ export function AccessRequestPanel({
     const epoch = ++generation.current;
     workflow.current = actions;
     running.current = true;
+    polling.current = false;
     setBusy(true);
+    onBusy(true);
     setItems([]);
     setNext(null);
     setReview(undefined);
@@ -242,20 +308,21 @@ export function AccessRequestPanel({
         if (generation.current === epoch) {
           running.current = false;
           setBusy(false);
+          onBusy(false);
         }
       });
-    const refresh = window.setInterval(() => {
-      void run((current, currentEpoch) => read(current, currentEpoch));
-    }, 60_000);
+    const refresh = window.setInterval(() => void refreshInbox(), 60_000);
     const clock = window.setInterval(() => setNow(Date.now()), 1_000);
     return () => {
       ++generation.current;
+      revision.current++;
       actions.dispose();
       running.current = false;
+      onBusy(false);
       window.clearInterval(refresh);
       window.clearInterval(clock);
     };
-  }, [teamApi, organization, account, view]);
+  }, [teamApi, organization, account, view, onBusy]);
 
   async function open(
     actions: AccessRequestActions,
@@ -276,13 +343,15 @@ export function AccessRequestPanel({
       if (generation.current !== epoch) return;
       setNotice(t("Request action confirmed.", "申请操作已确认。"));
       setReview(undefined);
+      setItems([]);
+      setNext(null);
       await read(actions, epoch);
     });
   }
 
   return (
     <section
-      className="flex flex-col gap-4"
+      className="@container flex min-w-0 flex-col gap-4"
       aria-label={t("Access requests", "访问申请")}
       aria-busy={busy}
     >
@@ -295,12 +364,16 @@ export function AccessRequestPanel({
       </p>
 
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <div className="max-w-xs flex-1">
+        <div className="max-w-xs flex-1" ref={selector}>
           <Segmented<AccessRequestView>
             legend={t("Request view", "申请列表")}
             value={view}
             disabled={blocked || Boolean(pending)}
-            onChange={setView}
+            onChange={(nextView) => {
+              focus.current = "selector";
+              setBusy(true);
+              setView(nextView);
+            }}
             options={[
               { value: "mine", label: t("My requests", "我的申请") },
               { value: "approvals", label: t("Approvals", "待我审批") },
@@ -308,6 +381,7 @@ export function AccessRequestPanel({
           />
         </div>
         <Button
+          ref={refreshButton}
           variant="secondary"
           size="sm"
           disabled={blocked}
@@ -326,32 +400,36 @@ export function AccessRequestPanel({
       </p>
 
       {failure !== undefined ? (
-        <Alert variant="destructive" role="alert">
-          <AlertDescription className="select-text">
-            {requestFeedback(failure, t)}
-          </AlertDescription>
+        <Alert variant="destructive" role="alert" className="text-foreground">
+          <div ref={feedback} tabIndex={-1} className="select-text wrap-anywhere">
+            {failure instanceof RequestFailure && failure.code === "session_changed"
+              ? t("This session ended. Sign in to review requests again.", "会话已结束。请重新登录并查看申请。")
+              : requestFeedback(failure, t)}
+          </div>
         </Alert>
       ) : null}
 
       {notice ? (
         <Alert variant="info" role="status">
-          <AlertDescription className="select-text">{notice}</AlertDescription>
+          <div ref={failure === undefined ? feedback : undefined} tabIndex={-1} className="select-text">
+            {notice}
+          </div>
         </Alert>
       ) : null}
 
       {reviewRequired && !pending ? (
         <Alert variant="info">
-          <AlertDescription>
+          <div ref={failure === undefined && !notice ? feedback : undefined} tabIndex={-1}>
             {t(
               "Refresh and review the current request before another action.",
               "请刷新并查看当前申请后，再执行操作。",
             )}
-          </AlertDescription>
+          </div>
         </Alert>
       ) : null}
 
       {pending ? (
-        <Alert variant="destructive">
+        <Alert variant="destructive" className="text-foreground">
           <AlertDescription className="select-text flex flex-col gap-3">
             <p className="m-0">
               {t(
@@ -370,6 +448,8 @@ export function AccessRequestPanel({
                   void run(async (actions, epoch) => {
                     await actions.confirm();
                     if (generation.current !== epoch) return;
+                    setItems([]);
+                    setNext(null);
                     setNotice(
                       t(
                         "Original action confirmed. Approval history does not prove current access.",
@@ -397,10 +477,14 @@ export function AccessRequestPanel({
                         ),
                       )) &&
                       generation.current === epoch &&
+                      actions?.pending === pending &&
                       !running.current &&
                       !disabledRef.current
                     ) {
-                      actions?.discard();
+                      actions.discard();
+                      focus.current = "result";
+                      setNotice("");
+                      setFailure(undefined);
                       setReview(undefined);
                       renderPending((value) => value + 1);
                     }
@@ -425,20 +509,18 @@ export function AccessRequestPanel({
       {selected ? (
         <Card className="scoplen-rise" aria-labelledby="request-review-title">
           <CardHeader>
-            <CardTitle>
-              <span
-                id="request-review-title"
-                ref={heading}
-                tabIndex={-1}
-                className="outline-none"
-              >
-                {t("Review request", "查看申请")}
-              </span>
-            </CardTitle>
+            <h2
+              id="request-review-title"
+              ref={heading}
+              tabIndex={-1}
+              className="ui-display m-0 text-base leading-snug"
+            >
+              {t("Review request", "查看申请")}
+            </h2>
             <Badge variant="outline">{statusName(selected)}</Badge>
           </CardHeader>
           <CardContent className="flex flex-col gap-3">
-            <p className="select-text m-0 font-mono text-xs text-muted-foreground">
+            <p className="select-text m-0 font-mono text-xs wrap-anywhere text-muted-foreground">
               {selected.id}
             </p>
             <RequestPreview item={selected} />
@@ -484,7 +566,11 @@ export function AccessRequestPanel({
                 <Button
                   variant="secondary"
                   disabled={blocked}
-                  onClick={() => setReview(undefined)}
+                  onClick={() => {
+                    revision.current++;
+                    focus.current = "opener";
+                    setReview(undefined);
+                  }}
                 >
                   {t("Close review", "关闭详情")}
                 </Button>
@@ -510,8 +596,8 @@ export function AccessRequestPanel({
                 <h2 className="select-text m-0 truncate font-mono text-sm font-medium text-foreground">
                   {item.data.host}
                 </h2>
-                <p className="select-text mt-0.5 mb-0 font-mono text-xs text-muted-foreground">
-                  {item.data.remote_user} · {statusName(item)} ·{" "}
+                <p className="select-text mt-0.5 mb-0 font-mono text-xs wrap-anywhere text-muted-foreground">
+                  <bdi className="whitespace-break-spaces">{item.data.remote_user}</bdi> · {statusName(item)} ·{" "}
                   <time dateTime={item.data.expires_at}>
                     {item.data.expires_at}
                   </time>
@@ -522,9 +608,10 @@ export function AccessRequestPanel({
               variant="secondary"
               size="sm"
               disabled={blocked || Boolean(pending)}
-              onClick={() =>
-                void run((actions, epoch) => open(actions, epoch, item))
-              }
+              onClick={(event) => {
+                opener.current = event.currentTarget;
+                void run((actions, epoch) => open(actions, epoch, item));
+              }}
             >
               {t("Review request", "查看申请")}
             </Button>

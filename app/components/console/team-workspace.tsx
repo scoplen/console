@@ -187,6 +187,7 @@ export function TeamWorkspace({
   const [importBusy, setImportBusy] = useState(false);
   const [snippetBusy, setSnippetBusy] = useState(false);
   const [grantBusy, setGrantBusy] = useState(false);
+  const [requestBusy, setRequestBusy] = useState(false);
   const [issuerBusy, setIssuerBusy] = useState(false);
   const [linkBusy, setLinkBusy] = useState(false);
   const [reviewedSettingsTeam, setReviewedSettingsTeam] = useState<string>();
@@ -201,6 +202,7 @@ export function TeamWorkspace({
   const importHandle = useRef<InventoryImportHandle | null>(null);
   const snippetHandle = useRef<SnippetHandle | null>(null);
   const grantHandle = useRef<{ hasLocalWork(): boolean } | null>(null);
+  const requestHandle = useRef<{ hasPending(): boolean } | null>(null);
   const issuerHandle = useRef<IssuerDraftHandle | null>(null);
   const linkHandle = useRef<{ hasLocalWork(): boolean } | null>(null);
   const pending = useRef<PendingReceipt | undefined>(undefined);
@@ -213,6 +215,7 @@ export function TeamWorkspace({
     importBusy ||
     snippetBusy ||
     grantBusy ||
+    requestBusy ||
     issuerBusy ||
     linkBusy ||
     session.busy ||
@@ -296,6 +299,7 @@ export function TeamWorkspace({
         snippetHandle.current?.hasPending() ||
         snippetHandle.current?.hasDraft() ||
         grantHandle.current?.hasLocalWork() ||
+        requestHandle.current?.hasPending() ||
         issuerHandle.current?.hasLocalWork() ||
         linkHandle.current?.hasLocalWork()
       ) {
@@ -328,6 +332,16 @@ export function TeamWorkspace({
   }
 
   async function guardLeave(): Promise<boolean> {
+    if (
+      requestHandle.current?.hasPending() &&
+      !(await confirm(
+        t(
+          "Leave Requests? The action may have completed. Leaving clears its confirmation data. Review the latest requests before taking another action.",
+          "要离开访问申请吗？操作可能已完成，离开后将丢失原操作的确认数据。再次操作前请查看最新申请。",
+        ),
+      ))
+    )
+      return false;
     if (
       grantHandle.current?.hasLocalWork() &&
       !(await confirm(
@@ -724,6 +738,7 @@ export function TeamWorkspace({
             busy ||
             importBusy ||
             grantBusy ||
+            requestBusy ||
             issuerBusy ||
             linkBusy ||
             session.busy ||
@@ -1236,11 +1251,13 @@ export function TeamWorkspace({
                 </Alert>
               ) : (
                 <AccessRequestPanel
-                  key={`${team.id}:${profile.id}`}
+                  key={`${team.id}:${profile.id}:${api.transport.sessionGeneration}`}
                   teamApi={api}
                   organization={team.id}
                   account={profile.id}
-                  disabled={busy || session.busy}
+                  disabled={busy || session.busy || Boolean(pending.current)}
+                  handle={requestHandle}
+                  onBusy={setRequestBusy}
                 />
               )
             ) : section === "audit" ? (
