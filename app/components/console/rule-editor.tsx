@@ -5,7 +5,7 @@ import { Segmented } from "~/components/scoplen/segmented";
 import { Alert, AlertDescription } from "~/components/ui/alert";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "~/components/ui/card";
+import { Card, CardContent, CardHeader } from "~/components/ui/card";
 import { FieldGroup, FieldLegend, FieldSet, FormField } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
 import { useLocale } from "~/lib/locale";
@@ -155,7 +155,9 @@ export function SimpleRuleEditor({
   return (
     <Card className="scoplen-rise">
       <CardHeader>
-        <CardTitle>{t("New simple rule", "创建简单访问规则")}</CardTitle>
+        <h2 className="ui-display m-0 text-base leading-snug">
+          {t("New simple rule", "创建简单访问规则")}
+        </h2>
         <Badge variant="outline">Rust / WASM Cedar</Badge>
       </CardHeader>
       <CardContent>
@@ -173,7 +175,7 @@ export function SimpleRuleEditor({
         >
           <fieldset
             disabled={disabled || generating}
-            className="m-0 border-0 p-0"
+            className="m-0 min-w-0 border-0 p-0"
           >
             <FieldGroup>
               <FormField label={t("Rule name", "规则名称")}>
@@ -211,6 +213,7 @@ export function SimpleRuleEditor({
               />
 
               <Segmented<"view" | "connect" | "request_access">
+                className="@container min-w-0 [&>div]:flex-col @min-[28rem]:[&>div]:flex-row"
                 legend={t("Permission", "权限")}
                 value={kind}
                 onChange={(next) => {
@@ -252,9 +255,9 @@ export function SimpleRuleEditor({
                 </Alert>
               ) : null}
 
-              <FieldSet>
+              <FieldSet className="min-w-0">
                 <FieldLegend>{t("Assets", "资产")}</FieldLegend>
-                <div className="grid max-h-72 gap-2 overflow-y-auto pr-1 sm:grid-cols-2">
+                <div className="grid max-h-72 grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2">
                   {choices.map((asset) => {
                     const key = `${asset.type}:${asset.id}`;
                     return (
@@ -319,7 +322,7 @@ export function SimpleRuleEditor({
               ) : null}
 
               {missing.length > 0 ? (
-                <Alert variant="destructive">
+                <Alert variant="destructive" className="text-foreground">
                   <AlertDescription className="select-text">
                     <p className="m-0">
                       {t(
@@ -327,7 +330,7 @@ export function SimpleRuleEditor({
                         "部分所选资产引用了此可见规则之外的依赖对象。这些对象需要单独的可见权限，编辑器不会自动授予。",
                       )}
                     </p>
-                    <ul className="mt-2 mb-0 flex flex-col gap-1 pl-4 font-mono text-xs">
+                    <ul className="mt-2 mb-0 flex flex-col gap-1 pl-4 font-mono text-xs wrap-anywhere">
                       {[...new Set(missing)].map((id) => (
                         <li key={id}>{id}</li>
                       ))}
@@ -358,7 +361,7 @@ export function SimpleRuleEditor({
               </div>
 
               {previewFailed ? (
-                <Alert variant="destructive" role="alert">
+                <Alert variant="destructive" className="text-foreground" role="alert">
                   <AlertDescription>
                     {t(
                       "The shared rule preview could not be generated. Check the selected subject, assets and exact remote username, then try the preview again. No request was sent.",
@@ -369,11 +372,13 @@ export function SimpleRuleEditor({
               ) : null}
 
               {source ? (
-                <section className="rounded-lg border-(length:--scoplen-border-width) border-border bg-inset/45 p-4">
+                <section className="min-w-0 rounded-lg border-(length:--scoplen-border-width) border-border bg-inset/45 p-4">
                   <h3 className="ui-display mt-0 mb-2 text-sm">
                     {t("Generated Cedar policy", "已生成的 Cedar 策略")}
                   </h3>
                   <pre
+                    role="region"
+                    aria-label={t("Generated Cedar policy", "已生成的 Cedar 策略")}
                     tabIndex={0}
                     className="select-text m-0 overflow-x-auto rounded-md border border-border bg-background p-3 font-mono text-xs leading-relaxed text-foreground"
                   >

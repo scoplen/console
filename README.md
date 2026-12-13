@@ -96,6 +96,19 @@ Refresh the team list to see your current memberships. Dissolution revokes
 all unexpired certificates issued by the team CA and ends access to its
 key revocation list (KRL). Remove trust in that CA on every Host separately.
 
+Select a Host in **Hosts** and choose **Add Login**. Check the preselected
+Host, enter the exact remote username and choose **Direct** for a connection
+without a jump host or proxy. Save the Login, then edit the Host and select
+it as the **Default Login**. Visibility and connection permissions are
+separate settings under **Access rules**.
+
+The editor reopens the current resource before you change it. If its version
+has changed, or the result of an edit or deletion is unknown, choose
+**Refresh view** and inspect the current record. For an uncertain creation,
+keep the same tab and sign-in. **Confirm original operation** checks the
+original request within 24 hours. If you discard it, review the current
+inventory before creating a replacement.
+
 ### Team invitations
 
 In **Invitations**, choose **Invite by username** for an existing account.

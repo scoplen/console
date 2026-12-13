@@ -192,7 +192,12 @@ export function TeamWorkspace({
   const [notice, setNotice] = useState("");
   const [failure, setFailure] = useState<unknown>(undefined);
   const [editor, setEditor] = useState<
-    { kind: CollectionKind; original?: AnyResource; simple?: boolean } | undefined
+    {
+      kind: CollectionKind;
+      original?: AnyResource;
+      simple?: boolean;
+      loginHost?: ResourcesByKind["hosts"];
+    } | undefined
   >(undefined);
   const [memberEdit, setMemberEdit] = useState<TeamMemberResource | undefined>(
     undefined,
@@ -651,11 +656,19 @@ export function TeamWorkspace({
 
   async function prepareEditor(
     kind: CollectionKind,
-    original?: AnyResource,
-    simple = false,
+    { original, simple = false, loginHostId }: {
+      original?: AnyResource;
+      simple?: boolean;
+      loginHostId?: string;
+    } = {},
   ) {
-    if (!team) return;
+    if (!team || pending.current) return;
+    if (resourceReview === `${team.id}/${kind}`) {
+      if (section !== kind) await navigate(kind);
+      return;
+    }
     await run(async () => {
+      const login = api.transport.sessionGeneration;
       let denied = false;
       const cursors: Partial<Record<CollectionKind | "members", string>> = {};
       const keys = simple
@@ -673,10 +686,15 @@ export function TeamWorkspace({
           : [];
       const results = await Promise.allSettled(
         keys.map(async (key) => {
-          if (mounted.current) setCatalog((items) => ({ ...items, [key]: [] }));
+          if (mounted.current) {
+            setCatalog((items) => ({ ...items, [key]: [] }));
+            if (key === section) setNext(null);
+          }
           const page = await api.list(team.id, key);
-          if (mounted.current)
+          if (mounted.current && login === api.transport.sessionGeneration) {
             setCatalog((items) => ({ ...items, [key]: page.items }));
+            if (key === section) setNext(page.next_cursor);
+          }
           if (page.next_cursor) cursors[key] = page.next_cursor;
         }),
       );
@@ -685,23 +703,45 @@ export function TeamWorkspace({
         try {
           setMembers([]);
           const page = await api.members(team.id);
-          if (mounted.current) setMembers(page.items);
+          if (mounted.current && login === api.transport.sessionGeneration)
+            setMembers(page.items);
           if (page.next_cursor) cursors.members = page.next_cursor;
         } catch {
           denied = true;
         }
       }
-      if (mounted.current) {
-        setDependencyWarning(denied);
-        setDependencyNext(cursors);
-        setEditor({ kind, original, simple });
+      if (!mounted.current || login !== api.transport.sessionGeneration) return;
+      let loginHost: ResourcesByKind["hosts"] | undefined;
+      if (loginHostId) {
+        try {
+          loginHost = await api.readResource(team.id, "hosts", loginHostId);
+        } catch (error) {
+          requireResourceReview("hosts");
+          throw error;
+        }
       }
+      let current: AnyResource | undefined;
+      if (original) {
+        try {
+          current = await api.readResource(team.id, kind, original.id);
+          if (kind === "groups" && (current.data as GroupResource["data"]).source !== "local")
+            throw new RequestFailure("policy.denied", 403);
+        } catch (error) {
+          requireResourceReview(kind);
+          throw error;
+        }
+      }
+      if (!mounted.current || login !== api.transport.sessionGeneration) return;
+      setDependencyWarning(denied);
+      setDependencyNext(cursors);
+      setEditor({ kind, original: current, simple, loginHost });
     });
   }
 
   async function loadMoreDependencies() {
     if (!team) return;
     await run(async () => {
+      const login = api.transport.sessionGeneration;
       const cursors = { ...dependencyNext };
       const results = await Promise.allSettled(
         Object.entries(dependencyNext).map(async ([name, cursor]) => {
@@ -711,7 +751,8 @@ export function TeamWorkspace({
               key === "members"
                 ? await api.members(team.id, cursor)
                 : await api.list(team.id, key, cursor);
-            if (mounted.current) {
+            if (mounted.current && login === api.transport.sessionGeneration) {
+              if (key === section) setNext(page.next_cursor);
               if (key === "members")
                 setMembers((items) => [
                   ...items,
@@ -727,7 +768,8 @@ export function TeamWorkspace({
             else delete cursors[key];
           } catch (error) {
             delete cursors[key];
-            if (mounted.current) {
+            if (mounted.current && login === api.transport.sessionGeneration) {
+              if (key === section) setNext(null);
               if (key === "members") setMembers([]);
               else setCatalog((items) => ({ ...items, [key]: [] }));
             }
@@ -735,7 +777,7 @@ export function TeamWorkspace({
           }
         }),
       );
-      if (mounted.current) {
+      if (mounted.current && login === api.transport.sessionGeneration) {
         setDependencyNext(cursors);
         if (results.some((result) => result.status === "rejected"))
           setDependencyWarning(true);
@@ -794,23 +836,23 @@ export function TeamWorkspace({
   }
 
   async function save(fields: AnyFields) {
-    if (!team || !editor) return;
+    if (!team || !editor || pending.current || resourceReview === `${team.id}/${editor.kind}`) return;
     const selected = team;
     const edit = editor;
+    const login = api.transport.sessionGeneration;
     const desired = structuredClone(fields);
     await run(
       async () => {
         const execSave = async () => {
-          await api.save(
-            selected.id,
-            edit.kind,
-            desired,
-            edit.original,
-            creation,
-          );
+          const write = () =>
+            api.save(selected.id, edit.kind, desired, edit.original, creation);
+          if (edit.original) await mutateResource(edit.kind, write);
+          else await write();
+          if (!mounted.current || login !== api.transport.sessionGeneration) return;
           if (creation) clearReceipt();
-          if (mounted.current) setEditor(undefined);
+          setEditor(undefined);
           await load(edit.kind, selected);
+          if (edit.loginHost && mounted.current) await load("hosts", selected);
         };
         const creation = edit.original
           ? undefined
@@ -820,6 +862,10 @@ export function TeamWorkspace({
             t("Create resource", "创建资源"),
             creation.id,
             execSave,
+            () => {
+              setSection(edit.kind);
+              requireResourceReview(edit.kind);
+            },
           );
         else await execSave();
       },
@@ -828,6 +874,27 @@ export function TeamWorkspace({
         "资源已保存。每次使用仍需通过服务器的当前权限检查。",
       ),
     );
+  }
+
+  async function deleteResource(kind: CollectionKind, item: AnyResource) {
+    if (!team || pending.current || resourceReview === `${team.id}/${kind}`) return;
+    const login = api.transport.sessionGeneration;
+    if (
+      !(await confirm(
+        t(
+          "Delete this selected resource? Active references prevent deletion. An unconfirmed reply requires refresh and review. Deletion is never retried automatically.",
+          "要删除所选资源吗？有效引用会阻止删除。响应未确认时需要刷新并审阅，不会自动重试。",
+        ),
+      )) ||
+      !mounted.current ||
+      login !== api.transport.sessionGeneration
+    )
+      return;
+    await run(async () => {
+      await mutateResource(kind, () => api.remove(team.id, kind, item));
+      if (mounted.current && login === api.transport.sessionGeneration)
+        await load(kind);
+    }, t("Resource deletion confirmed.", "资源删除已确认。"));
   }
 
   async function editMember(item: TeamMemberResource) {
@@ -1203,9 +1270,9 @@ export function TeamWorkspace({
                   <Button
                     variant="secondary"
                     size="sm"
-                    disabled={disabled || Boolean(pending.current)}
+                    disabled={disabled || Boolean(pending.current) || needsRefresh}
                     onClick={() =>
-                      void prepareEditor("policies", undefined, true)
+                      void prepareEditor("policies", { simple: true })
                     }
                   >
                     <ShieldPlus aria-hidden="true" className="size-3.5" />
@@ -1625,6 +1692,7 @@ export function TeamWorkspace({
                     key={`${editor.kind}:${editor.original?.id ?? "new"}`}
                     kind={editor.kind}
                     original={editor.original}
+                    loginHost={editor.loginHost}
                     inventory={catalog}
                     members={members}
                     disabled={disabled || Boolean(pending.current)}
@@ -2172,34 +2240,18 @@ export function TeamWorkspace({
                   )}
                 </p>
                 <HostsWorkspace
+                  key={team.id}
                   hosts={catalog.hosts}
                   logins={catalog["access-profiles"]}
                   hostGroups={catalog["host-groups"]}
                   routes={catalog.routes}
                   busy={busy}
-                  disabled={disabled}
-                  canCreate={!Boolean(pending.current)}
-                  onEdit={(host) => void prepareEditor("hosts", host)}
-                  onCreateLogin={() => void prepareEditor("access-profiles")}
-                  onDelete={(host) =>
-                    void (async () => {
-                      if (
-                        await confirm(
-                          t(
-                            "Delete this selected resource? Active references prevent deletion. An unconfirmed reply requires refresh and review; it is never retried automatically.",
-                            "要删除所选资源吗？有效引用会阻止删除。响应未确认时需要刷新并审阅，不会自动重试。",
-                          ),
-                        )
-                      )
-                        await run(
-                          async () => {
-                            await api.remove(team.id, "hosts", host);
-                            await load("hosts");
-                          },
-                          t("Resource deletion confirmed.", "资源删除已确认。"),
-                        );
-                    })()
+                  disabled={disabled || Boolean(pending.current) || needsRefresh}
+                  onEdit={(host) => void prepareEditor("hosts", { original: host })}
+                  onCreateLogin={(loginHostId) =>
+                    void prepareEditor("access-profiles", { loginHostId })
                   }
+                  onDelete={(host) => void deleteResource("hosts", host)}
                 />
               </div>
             ) : (
@@ -2229,7 +2281,7 @@ export function TeamWorkspace({
                             {resourceName(item)}
                           </h2>
                           {section === "access-profiles" ? (
-                            <p className="select-text mt-0.5 mb-0 font-mono text-xs text-muted-foreground">
+                            <p className="select-text mt-0.5 mb-0 font-mono text-xs wrap-anywhere whitespace-break-spaces text-muted-foreground">
                               {String(
                                 (
                                   item.data as ResourcesByKind["access-profiles"]["data"]
@@ -2281,7 +2333,7 @@ export function TeamWorkspace({
                                   )}
                             </p>
                           ) : null}
-                          <p className="select-text mt-0.5 mb-0 font-mono text-[0.6875rem] text-muted-foreground">
+                          <p className="select-text mt-0.5 mb-0 font-mono text-[0.6875rem] wrap-anywhere text-muted-foreground">
                             {item.id}
                           </p>
                         </div>
@@ -2294,12 +2346,13 @@ export function TeamWorkspace({
                           disabled={
                             disabled ||
                             Boolean(pending.current) ||
+                            needsRefresh ||
                             (section === "groups" &&
                               (item.data as ResourcesByKind["groups"]["data"])
                                 .source === "IdP")
                           }
                           onClick={() =>
-                            void prepareEditor(section as CollectionKind, item)
+                            void prepareEditor(section as CollectionKind, { original: item })
                           }
                         >
                           {section === "policies"
@@ -2311,36 +2364,13 @@ export function TeamWorkspace({
                           size="sm"
                           disabled={
                             disabled ||
+                            Boolean(pending.current) ||
+                            needsRefresh ||
                             (section === "groups" &&
                               (item.data as ResourcesByKind["groups"]["data"])
                                 .source === "IdP")
                           }
-                          onClick={() =>
-                            void (async () => {
-                              if (
-                                await confirm(
-                                  t(
-                                    "Delete this selected resource? Active references prevent deletion. An unconfirmed reply requires refresh and review; it is never retried automatically.",
-                                    "要删除所选资源吗？有效引用会阻止删除。响应未确认时需要刷新并审阅，不会自动重试。",
-                                  ),
-                                )
-                              )
-                                await run(
-                                  async () => {
-                                    await api.remove(
-                                      team.id,
-                                      section as CollectionKind,
-                                      item,
-                                    );
-                                    await load(section);
-                                  },
-                                  t(
-                                    "Resource deletion confirmed.",
-                                    "资源删除已确认。",
-                                  ),
-                                );
-                            })()
-                          }
+                          onClick={() => void deleteResource(section as CollectionKind, item)}
                         >
                           {t("Delete", "删除")}
                         </Button>

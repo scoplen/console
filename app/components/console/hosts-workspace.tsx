@@ -25,7 +25,6 @@ export function HostsWorkspace({
   routes,
   busy,
   disabled,
-  canCreate,
   onEdit,
   onDelete,
   onCreateLogin,
@@ -36,10 +35,9 @@ export function HostsWorkspace({
   routes: RouteResource[];
   busy: boolean;
   disabled: boolean;
-  canCreate: boolean;
   onEdit: (host: HostResource) => void;
   onDelete: (host: HostResource) => void;
-  onCreateLogin: () => void;
+  onCreateLogin: (hostId: string) => void;
 }) {
   const { t } = useLocale();
   const [query, setQuery] = useState("");
@@ -135,7 +133,7 @@ export function HostsWorkspace({
         {filtered.length === 0 && !busy ? (
           query.trim() ? (
             <EmptyState mood="awake" look={{ x: -0.7, y: 0.2 }}>
-              <p className="m-0">
+              <p className="m-0 wrap-anywhere">
                 {t(
                   `No hosts match “${query.trim()}”.`,
                   `没有匹配「${query.trim()}」的主机。`,
@@ -185,7 +183,7 @@ export function HostsWorkspace({
                     }))
                   }
                   className={cn(
-                    "group relative flex items-center rounded-lg border-(length:--scoplen-border-width) transition-[background-color,border-color,box-shadow] duration-(--duration-state)",
+                    "group relative flex flex-col rounded-lg border-(length:--scoplen-border-width) transition-[background-color,border-color,box-shadow] duration-(--duration-state) sm:flex-row sm:items-center",
                     isSelected
                       ? "border-border bg-raised shadow-(--scoplen-shadow-card)"
                       : "border-transparent bg-raised/50 hover:bg-inset/70",
@@ -219,7 +217,10 @@ export function HostsWorkspace({
                           />
                         ) : null}
                         {missingDefault ? (
-                          <Badge variant="destructive">
+                          <Badge
+                            variant="destructive"
+                            className="text-foreground"
+                          >
                             {t("No default Login", "无默认登录配置")}
                           </Badge>
                         ) : null}
@@ -230,18 +231,23 @@ export function HostsWorkspace({
                       {groupIds.length > 0 ? (
                         <div className="mt-1.5 flex flex-wrap gap-1">
                           {groupIds.map((gid) => (
-                            <Tag key={gid}>{groupNameMap.get(gid) ?? gid}</Tag>
+                            <Tag
+                              key={gid}
+                              className="h-auto min-h-5 max-w-full wrap-anywhere whitespace-normal"
+                            >
+                              {groupNameMap.get(gid) ?? gid}
+                            </Tag>
                           ))}
                         </div>
                       ) : null}
                     </div>
                   </button>
 
-                  <div className="flex shrink-0 items-center gap-1 pr-2">
+                  <div className="flex shrink-0 items-center justify-end gap-1 pr-2 pb-2 sm:pb-0">
                     <Button
                       variant="ghost"
                       size="sm"
-                      disabled={disabled || !canCreate}
+                      disabled={disabled}
                       onClick={() => onEdit(host)}
                       aria-label={`${t("Edit", "编辑")} ${f.name}`}
                     >
@@ -268,7 +274,7 @@ export function HostsWorkspace({
       {selected ? (
         <aside
           aria-label={t("Host details", "主机详情")}
-          className="scoplen-slide-in ui-surface w-full shrink-0 p-5 lg:w-88"
+          className="scoplen-slide-in ui-surface w-full shrink-0 p-5 wrap-anywhere lg:w-88"
         >
           <div className="flex items-start justify-between gap-3">
             <div className="flex min-w-0 items-center gap-3">
@@ -279,7 +285,7 @@ export function HostsWorkspace({
                 attention={!selected.data.fields.default_profile}
               />
               <div className="min-w-0">
-                <h2 className="ui-display m-0 truncate text-lg text-foreground">
+                <h2 className="ui-display m-0 text-lg text-foreground">
                   {selected.data.fields.name}
                 </h2>
                 <p className="select-text mt-0.5 mb-0 font-mono text-xs text-muted-foreground">
@@ -303,7 +309,7 @@ export function HostsWorkspace({
           </p>
 
           {!selected.data.fields.default_profile ? (
-            <Alert variant="destructive" className="mt-4">
+            <Alert variant="destructive" className="mt-4 text-foreground">
               <AlertDescription className="text-xs">
                 {t(
                   "No default Login. Add a Login, then edit this Host to select it.",
@@ -314,15 +320,15 @@ export function HostsWorkspace({
           ) : null}
 
           <div className="mt-5 flex flex-col gap-2">
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="m-0 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
                 {t("Logins for this Host", "此主机的登录配置")}
               </h3>
               <Button
                 variant="ghost"
                 size="sm"
-                disabled={disabled || !canCreate}
-                onClick={onCreateLogin}
+                disabled={disabled}
+                onClick={() => onCreateLogin(selected.id)}
               >
                 <Plus aria-hidden="true" className="size-3.5" />
                 {t("Add Login", "添加登录配置")}
@@ -357,8 +363,8 @@ export function HostsWorkspace({
                         key={login.id}
                         className="rounded-md border border-border bg-inset/35 px-3 py-2 text-xs"
                       >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-mono font-medium text-foreground">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-mono font-medium whitespace-break-spaces text-foreground">
                             {login.data.fields.username}
                           </span>
                           {isDefault ? (
@@ -400,7 +406,10 @@ export function HostsWorkspace({
               </h3>
               <div className="mt-1.5 flex flex-wrap gap-1.5">
                 {Object.entries(selected.data.fields.tags).map(([k, v]) => (
-                  <Tag key={k}>
+                  <Tag
+                    key={k}
+                    className="h-auto min-h-5 max-w-full whitespace-normal"
+                  >
                     {k}: {v}
                   </Tag>
                 ))}
@@ -412,7 +421,7 @@ export function HostsWorkspace({
             <Button
               variant="secondary"
               size="sm"
-              disabled={disabled || !canCreate}
+              disabled={disabled}
               onClick={() => onEdit(selected)}
             >
               <Edit2 aria-hidden="true" className="size-3.5" />

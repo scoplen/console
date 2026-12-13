@@ -2,7 +2,7 @@
 import { useState, type ReactNode } from "react";
 import { Alert, AlertDescription } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "~/components/ui/card";
+import { Card, CardContent, CardHeader } from "~/components/ui/card";
 import { FieldGroup, FieldLegend, FieldSet, FormField } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
 import { Textarea } from "~/components/ui/textarea";
@@ -161,6 +161,7 @@ function MapField({
 export function ResourceEditor({
   kind,
   original,
+  loginHost,
   inventory,
   members,
   disabled,
@@ -170,6 +171,7 @@ export function ResourceEditor({
 }: {
   kind: CollectionKind;
   original?: AnyResource;
+  loginHost?: ResourcesByKind["hosts"];
   inventory: Inventory;
   members: TeamMemberResource[];
   disabled: boolean;
@@ -192,7 +194,7 @@ export function ResourceEditor({
       ? (original as ResourcesByKind["policies"]).data
       : undefined;
   const [routeKind, setRouteKind] = useState(Number(initial.kind ?? 1));
-  const [profileHost, setProfileHost] = useState(String(initial.host ?? ""));
+  const [profileHost, setProfileHost] = useState(String(initial.host ?? loginHost?.id ?? ""));
   const [groupMembers, setGroupMembers] = useState<string[]>(
     initialGroup?.members ?? [],
   );
@@ -231,11 +233,11 @@ export function ResourceEditor({
   return (
     <Card className="scoplen-rise">
       <CardHeader>
-        <CardTitle>
+        <h2 className="ui-display m-0 text-base leading-snug">
           {original
             ? t("Edit resource", "编辑资源")
             : t("New resource", "新建资源")}
-        </CardTitle>
+        </h2>
       </CardHeader>
       <CardContent>
         <form
@@ -244,7 +246,7 @@ export function ResourceEditor({
             void submit(event.currentTarget);
           }}
         >
-          <fieldset disabled={disabled} className="m-0 border-0 p-0">
+          <fieldset disabled={disabled} className="m-0 min-w-0 border-0 p-0 wrap-anywhere">
             <FieldGroup>
               {kind === "hosts" ? (
                 <>
@@ -416,6 +418,9 @@ export function ResourceEditor({
                       className="ui-select h-10 w-full px-3 text-sm"
                     >
                       <option value="">{t("Select a Host…", "请选择主机…")}</option>
+                      {loginHost && !inventory.hosts.some((h) => h.id === loginHost.id) ? (
+                        <option value={loginHost.id}>{loginHost.data.fields.name}</option>
+                      ) : null}
                       {initial.host &&
                       !inventory.hosts.some((h) => h.id === initial.host) ? (
                         <option value={String(initial.host)}>
@@ -425,7 +430,9 @@ export function ResourceEditor({
                       ) : null}
                       {inventory.hosts.map((host) => (
                         <option key={host.id} value={host.id}>
-                          {host.data.fields.name}
+                          {host.id === loginHost?.id
+                            ? loginHost.data.fields.name
+                            : host.data.fields.name}
                         </option>
                       ))}
                     </select>
@@ -786,7 +793,7 @@ export function ResourceEditor({
               ) : null}
 
               {error ? (
-                <Alert variant="destructive" role="alert">
+                <Alert variant="destructive" role="alert" className="text-foreground">
                   <AlertDescription>
                     {t(
                       "Check the required fields and settings. No request was sent.",

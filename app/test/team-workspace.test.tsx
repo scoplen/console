@@ -418,6 +418,159 @@ it("does not offer leave or dissolution after the current team read is refused",
   expect(transport.request.mock.calls.every(([method]) => method === "GET")).toBe(true);
 });
 
+it("opens the currently reviewed Host and requires a fresh view after a conflicting save", async () => {
+  const { transport, other, team, host } = await mount();
+  const current = await other.save(team, "hosts", { ...host.data.fields, notes: "New notes" }, host);
+  click("Edit prod-api-01");
+  await screen.findByDisplayValue("New notes");
+  expect(transport.request.mock.calls.some(([method, path]) =>
+    method === "GET" && path.endsWith(`/hosts/${host.id}`))).toBe(true);
+  await other.save(team, "hosts", { ...current.data.fields, notes: "Concurrent edit" }, current);
+  click("Save");
+  await screen.findByText(/Choose Refresh view/);
+  expect(screen.queryByText("Edit resource")).toBeNull();
+  expect(create().hasAttribute("disabled")).toBe(true);
+  click("Refresh view");
+  await screen.findByRole("button", { name: "Edit prod-api-01" });
+  click("Edit prod-api-01");
+  await screen.findByDisplayValue("Concurrent edit");
+  const writes = transport.request.mock.calls.filter(([method]) => method === "PUT");
+  expect(writes).toHaveLength(1);
+  expect(writes[0]![2]?.etag).toBe(current.etag);
+});
+
+it("does not open stale data when permission to read the selected item has been removed", async () => {
+  const { transport, host } = await mount();
+  const request = transport.request.getMockImplementation()!;
+  transport.request.mockImplementation(async (...args) => {
+    if (args[1].endsWith(`/hosts/${host.id}`)) throw new RequestFailure("policy.denied", 403);
+    return request(...args);
+  });
+  click("Edit prod-api-01");
+  await screen.findByText(/Choose Refresh view/);
+  expect(screen.queryByText("Edit resource")).toBeNull();
+  expect(screen.queryByText("prod-api-01")).toBeNull();
+  expect(transport.request.mock.calls.every(([method]) => method === "GET")).toBe(true);
+});
+
+it("requires an inventory read after a lost delete and never repeats it", async () => {
+  const { transport } = await mount();
+  click("Delete edge-canary-01");
+  await screen.findByRole("dialog");
+  const request = transport.request.getMockImplementation()!;
+  transport.request.mockImplementationOnce(async (...args) => {
+    await request(...args);
+    throw new RequestFailure("response_lost", 0, true);
+  });
+  click("Continue");
+  await screen.findByText(/Choose Refresh view/);
+  expect(create().hasAttribute("disabled")).toBe(true);
+  click("Refresh view");
+  await screen.findByText("prod-api-01");
+  expect(screen.queryByText("edge-canary-01")).toBeNull();
+  expect(transport.request.mock.calls.filter(([method]) => method === "DELETE")).toHaveLength(1);
+});
+
+it("keeps a lost creation bound to its login, distinguishing a definite first refusal", async () => {
+  const { transport } = await mount();
+  fireEvent.click(create());
+  await screen.findByText("New resource");
+  fireEvent.change(screen.getByLabelText("Host name"), { target: { value: "Review" } });
+  fireEvent.change(screen.getByLabelText("Address"), { target: { value: "example.com" } });
+  transport.request.mockRejectedValueOnce(new RequestFailure("policy.denied", 403));
+  click("Save");
+  await screen.findByRole("alert");
+  expect(screen.queryByText("Original operation retained")).toBeNull();
+  transport.request.mockRejectedValueOnce(new RequestFailure("response_lost", 0, true));
+  click("Save");
+  await screen.findByText("Original operation retained");
+  transport.request.mockRejectedValueOnce(new RequestFailure("policy.denied", 403));
+  click("Confirm original operation");
+  await screen.findByText(/policy.denied/);
+  expect(screen.getByText("Original operation retained")).toBeTruthy();
+  transport.sessionGeneration = (transport.sessionGeneration ?? 0) + 1;
+  click("Confirm original operation");
+  await screen.findByText(/session could not be verified/);
+  const posts = transport.request.mock.calls.filter(([method]) => method === "POST");
+  expect(posts).toHaveLength(3);
+  expect(posts[1]).toEqual(posts[2]);
+});
+
+it("clears the previous team's draft and inventory after creating another team", async () => {
+  const { transport, other } = await mount();
+  const newTeam = (await other.organizations()).items[1]!;
+  click("Edit prod-api-01");
+  await screen.findByText("Edit resource");
+  click("Create");
+  const input = await screen.findByLabelText("Team name");
+  fireEvent.change(input, { target: { value: newTeam.data.name } });
+  transport.request.mockResolvedValueOnce({ value: newTeam, etag: newTeam.etag });
+  click("Create team");
+  await screen.findByText(/Team created/);
+  expect(screen.queryByText("Edit resource")).toBeNull();
+  expect(screen.queryByDisplayValue("prod-api-01")).toBeNull();
+  expect(screen.getByText("No resources loaded")).toBeTruthy();
+});
+
+it("requires a fresh inventory after discarding confirmation of a lost create", async () => {
+  const { transport } = await mount();
+  fireEvent.click(create());
+  await screen.findByText("New resource");
+  fireEvent.change(screen.getByLabelText("Host name"), { target: { value: "Reconcile" } });
+  fireEvent.change(screen.getByLabelText("Address"), { target: { value: "example.com" } });
+  const request = transport.request.getMockImplementation()!;
+  transport.request.mockImplementationOnce(async (...args) => {
+    await request(...args);
+    throw new RequestFailure("response_lost", 0, true);
+  });
+  click("Save");
+  await screen.findByText("Original operation retained");
+  click("Discard after review");
+  await screen.findByRole("dialog");
+  click("Continue");
+  await screen.findByText(/Choose Refresh view/);
+  expect(screen.queryByText("New resource")).toBeNull();
+  expect(create().hasAttribute("disabled")).toBe(true);
+  expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1 }));
+  click("Refresh view");
+  await screen.findByText("Reconcile");
+  expect(transport.request.mock.calls.filter(([method]) => method === "POST")).toHaveLength(1);
+});
+
+it("preselects the reviewed Host and preserves the exact Direct Login for default selection", async () => {
+  const { transport, host, team, other } = await mount();
+  fireEvent.click(screen.getByRole("button", { name: /^prod-api-01/ }));
+  click("Add Login");
+  const selected = await screen.findByLabelText("Host") as HTMLSelectElement;
+  expect(selected.value).toBe(host.id);
+  expect(transport.request.mock.calls.some(([method, path]) =>
+    method === "GET" && path.endsWith(`/hosts/${host.id}`))).toBe(true);
+  fireEvent.change(screen.getByLabelText("Remote username"), { target: { value: " ops  review " } });
+  click("Save");
+  await screen.findByText(/Resource saved/);
+  const saved = (await other.list(team, "access-profiles")).items.find(
+    ({ data }) => data.fields.username === " ops  review ",
+  )!;
+  expect(saved.data.fields).toMatchObject({ host: host.id, route: 0 });
+  click("Edit prod-api-01");
+  const picker = await screen.findByLabelText("Default Login");
+  fireEvent.change(picker, { target: { value: saved.id } });
+  click("Save");
+  await screen.findByText(/Resource saved/);
+  const revised = await other.readResource(team, "hosts", host.id);
+  expect(revised.data.fields.default_profile).toBe(saved.id);
+});
+
+it("does not offer a Login for a Host that disappeared after selection", async () => {
+  const { host, team, other } = await mount();
+  fireEvent.click(screen.getByRole("button", { name: /^prod-api-01/ }));
+  await other.remove(team, "hosts", host);
+  click("Add Login");
+  await screen.findByText(/Choose Refresh view/);
+  expect(screen.queryByLabelText("Remote username")).toBeNull();
+  expect(screen.queryByText("prod-api-01")).toBeNull();
+});
+
 it("removes the reviewed invitation and password field when the link changes", async () => {
   const { transport, team, other, shared } = await mount();
   const invitation = (await other.invitations(team)).items[0]!;
