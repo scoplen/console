@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 
 /**
  * Text and accent pairs must meet WCAG 2.2 AA (4.5:1 for text) in every
- * theme and scheme (`scoplen-docs/18-visual-identity.md`).
+ * theme and scheme.
  */
 const css = readFileSync(
   fileURLToPath(new URL("../styles/themes.css", import.meta.url)),

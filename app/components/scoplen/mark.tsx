@@ -5,7 +5,7 @@ import { cn } from "~/lib/utils";
 
 const round = (n: number) => Number(n.toFixed(2));
 
-/** The egg outline in mark units, before the tilt (`scoplen-docs/18-visual-identity.md`). */
+/** The egg outline in mark units, before the tilt. */
 export function bodyPath(): string {
   const { top, bottom, halfWidth: w, centerX: cx, waist } = markGeometry.body;
   const mid = top + (bottom - top) * waist;
