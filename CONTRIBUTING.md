@@ -6,7 +6,7 @@ deployment credentials out of version control.
 
 ## Prerequisites
 
-Install Bun, Node.js 24, `tar` and a native C toolchain. Building the
+Use Bun 1.3.14, Node.js 24.16.0, `tar` and a native C toolchain. Building the
 [shared browser package](https://github.com/scoplen/proto/tree/main/crates/scoplen-browser)
 also requires Rust 1.99.0 with the `wasm32-unknown-unknown` target and
 `wasm-bindgen-cli` 0.2.129. On Linux, install Clang and LLVM's `llvm-ar`.
@@ -37,6 +37,11 @@ The tests read the build manifest. When updating the pinned version of
 [Scoplen Proto](https://github.com/scoplen/proto), regenerate the API types
 with `node scripts/sync-console-contract.mjs` and run `bun run prepare:browser`
 again before these checks.
+
+The Console workflow keeps the tested `dist/` as a commit-specific artifact
+for 14 days. Extract it into a fresh directory, retain the licenses, and
+keep the previous bundle available for rollback. A workflow artifact is
+intended for evaluation and requires independent verification before release.
 
 ## License and sign-off
 
