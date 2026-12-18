@@ -882,9 +882,10 @@ export function TeamWorkspace({
     if (
       !(await confirm(
         t(
-          "Delete this selected resource? Active references prevent deletion. An unconfirmed reply requires refresh and review. Deletion is never retried automatically.",
-          "要删除所选资源吗？有效引用会阻止删除。响应未确认时需要刷新并审阅，不会自动重试。",
+          `Delete “${resourceName(item)}” from ${team.data.name}?\n${item.id}\n\nActive references prevent deletion. If the result is unclear, refresh and review. Deletion is never retried automatically.`,
+          `要从团队「${team.data.name}」删除「${resourceName(item)}」吗？\n${item.id}\n\n有效引用会阻止删除。若结果不明确，请刷新并检查。系统不会自动重试删除。`,
         ),
+        t("Delete resource", "删除资源"),
       )) ||
       !mounted.current ||
       login !== api.transport.sessionGeneration
@@ -1001,10 +1002,10 @@ export function TeamWorkspace({
       <ConsoleHeader
         contextLabel={t("Team console", "团队控制台")}
         rightSlot={
-          <Badge variant="secondary" className="hidden max-w-52 gap-1.5 lg:inline-flex">
+          <div className="hidden max-w-52 items-center gap-2 border-l border-border pl-3 lg:flex">
             <HostEgg seed={profile?.id ?? username} size="0.875rem" active />
-            <span className="truncate font-mono text-xs" title={username}>{username}</span>
-          </Badge>
+            <span className="truncate font-mono text-[0.6875rem] text-muted-foreground" title={username}>{username}</span>
+          </div>
         }
         sessionControls={{
           busy: session.busy,
@@ -1041,8 +1042,8 @@ export function TeamWorkspace({
       ) : null}
 
       <div className="flex min-h-0 flex-1 flex-col md:flex-row">
-        <aside className="flex max-h-[76dvh] min-h-0 shrink-0 flex-col border-b-(length:--scoplen-border-width) border-border bg-inset/40 md:max-h-none md:w-64 md:border-r-(length:--scoplen-border-width) md:border-b-0">
-          <div className="flex shrink-0 items-center gap-2 px-3 py-2 md:pt-4">
+        <aside className="flex max-h-[76dvh] min-h-0 shrink-0 flex-col border-b-(length:--scoplen-border-width) border-border bg-inset/25 md:max-h-none md:w-(--scoplen-sidebar-width) md:border-r-(length:--scoplen-border-width) md:border-b-0">
+          <div className="flex shrink-0 items-center gap-2 px-4 py-3 md:pt-5">
             <ChoiceSelect
               className="min-w-0 flex-1 max-md:[&>span]:sr-only"
               label={t("Current team", "当前团队")}
@@ -1078,7 +1079,7 @@ export function TeamWorkspace({
           <div
             id="team-menu"
             className={cn(
-              "min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain px-3 pb-3 md:flex md:pb-4",
+              "min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain px-4 pb-4 md:flex md:pb-5",
               team && !menuOpen ? "hidden" : "flex",
             )}
             onKeyDown={(event) => {
@@ -1089,11 +1090,11 @@ export function TeamWorkspace({
               }
             }}
           >
-            <div className="flex flex-wrap justify-between gap-1">
+            <div className="flex flex-wrap gap-1 border-b border-border pb-3">
               <Button
                 variant="ghost"
                 size="sm"
-                className="h-10 px-2 md:h-8"
+                className="h-9 px-2 md:h-8"
                 disabled={disabled || Boolean(pending.current)}
                 onClick={() =>
                   void (async () => {
@@ -1110,7 +1111,7 @@ export function TeamWorkspace({
               <Button
                 variant="ghost"
                 size="sm"
-                className="h-10 px-2 md:h-8"
+                className="h-9 px-2 md:h-8"
                 disabled={disabled}
                 onClick={() => void navigate("join")}
               >
@@ -1119,7 +1120,7 @@ export function TeamWorkspace({
               <Button
                 variant="ghost"
                 size="sm"
-                className="h-10 px-2 md:h-8"
+                className="h-9 px-2 md:h-8"
                 disabled={disabled}
                 onClick={() => void run(() => discover())}
               >
@@ -1140,8 +1141,8 @@ export function TeamWorkspace({
             ) : null}
 
             {team ? (
-              <div className="flex flex-col gap-4 border-t border-border pt-3">
-                <div className="flex items-center gap-2.5 rounded-lg border-(length:--scoplen-border-width) border-border bg-raised/70 px-3 py-2">
+              <div className="flex flex-col gap-4 pt-1">
+                <div className="flex items-center gap-2.5 border-b border-border pb-3">
                   <HostEgg seed={team.id} size="1.5rem" active />
                   <div className="min-w-0 flex-1">
                     <p className="m-0 truncate text-xs font-medium text-foreground">
@@ -1159,7 +1160,7 @@ export function TeamWorkspace({
                 >
                   {navGroups.map((group) => (
                     <div key={group.titleEn}>
-                      <h2 className="mt-0 mb-1.5 px-3 text-[0.6875rem] font-semibold tracking-wide text-muted-foreground uppercase">
+                      <h2 className="mt-0 mb-1.5 px-2 text-[0.625rem] font-semibold tracking-[0.08em] text-muted-foreground uppercase">
                         {t(group.titleEn, group.titleZh)}
                       </h2>
                       <ul className="m-0 grid list-none grid-cols-2 gap-0.5 p-0 sm:grid-cols-3 md:grid-cols-1">
@@ -1174,9 +1175,9 @@ export function TeamWorkspace({
                                 disabled={disabled}
                                 onClick={() => void navigate(item)}
                                 className={cn(
-                                  "flex min-h-11 w-full items-center rounded-md pr-3 pl-3.5 text-left text-sm wrap-anywhere transition-colors duration-(--duration-micro) md:min-h-8",
+                                  "flex min-h-10 w-full items-center rounded-md pr-3 pl-3 text-left text-[0.8125rem] wrap-anywhere transition-colors duration-(--duration-micro) md:min-h-8",
                                   active
-                                    ? "bg-raised font-medium text-foreground shadow-(--scoplen-shadow-card)"
+                                    ? "bg-raised font-medium text-foreground"
                                     : "text-muted-foreground hover:bg-inset hover:text-foreground",
                                 )}
                               >
@@ -1208,24 +1209,24 @@ export function TeamWorkspace({
             if (menuOpen) setMenuOpen(false);
           }}
           aria-busy={busy || importBusy || issuerBusy}
-          className="min-h-0 min-w-0 flex-1 overflow-y-auto px-4 py-6 focus:outline-none sm:px-6 lg:px-8"
+          className="min-h-0 min-w-0 flex-1 overflow-y-auto px-4 py-4 focus:outline-none sm:px-7 sm:py-7 lg:px-10"
         >
-          <div className="mx-auto flex max-w-6xl flex-col gap-5">
-            <div className="flex flex-wrap items-end justify-between gap-4 border-b border-border pb-4">
+          <div className="ui-content-width flex flex-col gap-4 sm:gap-6">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4 sm:pb-5">
               <div className="min-w-0">
-                <p className="m-0 font-mono text-xs wrap-anywhere text-muted-foreground">
+                <p className="m-0 text-xs font-medium wrap-anywhere text-muted-foreground">
                   {team?.data.name ?? t("Your Account", "您的账号")}
                 </p>
                 <h1
                   ref={heading}
                   tabIndex={-1}
-                  className="ui-display mt-1 mb-0 text-2xl outline-none sm:text-3xl"
+                  className="ui-display mt-1 mb-0 text-xl outline-none sm:text-2xl"
                 >
                   {createTeam ? t("Create a team", "创建团队") : labels[section]}
                 </h1>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2 max-sm:[&_button]:h-9 max-sm:[&_button]:px-2">
                 {team &&
                 section !== "join" &&
                 section !== "audit" &&
@@ -1240,10 +1241,11 @@ export function TeamWorkspace({
                     variant="secondary"
                     size="sm"
                     disabled={disabled}
+                    title={t("Refresh view", "刷新当前列表")}
                     onClick={() => void run(() => load(section))}
                   >
                     <RefreshCw aria-hidden="true" className="size-3.5" />
-                    {t("Refresh view", "刷新当前列表")}
+                    <span className="max-sm:sr-only">{t("Refresh view", "刷新当前列表")}</span>
                   </Button>
                 ) : null}
 
@@ -1819,11 +1821,11 @@ export function TeamWorkspace({
                       "成员资格与本地成员组仅影响此团队。每次更改都将检查服务器的当前授权。",
                     )}
                   </p>
-                  <div className="flex flex-col gap-2">
+                  <div className="ui-surface flex flex-col divide-y divide-border empty:hidden">
                     {members.map((item) => (
                       <article
                         key={item.id}
-                        className="ui-surface flex flex-wrap items-center justify-between gap-4 px-4 py-3"
+                        className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 hover:bg-inset/40 sm:gap-4"
                       >
                         <div className="flex min-w-0 grow basis-64 items-center gap-3 wrap-anywhere">
                           <HostEgg
@@ -1855,7 +1857,7 @@ export function TeamWorkspace({
                             </p>
                           </div>
                         </div>
-                        <div className="flex flex-wrap gap-2">
+                        <div className="ml-auto flex flex-wrap gap-2 max-sm:[&_button]:h-9">
                           <Button
                             variant="secondary"
                             size="sm"
@@ -1872,7 +1874,8 @@ export function TeamWorkspace({
                             {t("Edit", "编辑")}
                           </Button>
                           <Button
-                            variant="destructive"
+                            variant="ghost"
+                            className="text-attention hover:bg-attention/10"
                             size="sm"
                             aria-label={t(`Remove ${item.data.username}`, `移除 ${item.data.username}`)}
                             disabled={
@@ -2233,12 +2236,6 @@ export function TeamWorkspace({
               </div>
             ) : section === "hosts" ? (
               <div className="flex flex-col gap-4">
-                <p className="m-0 text-xs text-muted-foreground">
-                  {t(
-                    "Create a Host, add a Login with the remote username and a Direct connection, then select it as the Host's default Login. Grant visibility and connection permission separately in Access rules.",
-                    "创建主机后，添加包含远程用户名及直连方式的登录配置，再将其设为主机默认登录配置。请在访问规则中分别授予可见及连接权限。",
-                  )}
-                </p>
                 <HostsWorkspace
                   key={team.id}
                   hosts={catalog.hosts}
@@ -2253,6 +2250,17 @@ export function TeamWorkspace({
                   }
                   onDelete={(host) => void deleteResource("hosts", host)}
                 />
+                <details className="max-w-prose text-xs leading-relaxed text-muted-foreground">
+                  <summary className="w-fit cursor-pointer py-2 font-medium hover:text-foreground">
+                    {t("How to set up SSH access", "如何配置 SSH 访问")}
+                  </summary>
+                  <p className="m-0">
+                    {t(
+                      "Create a Host, add a Login with the remote username and a Direct connection, then select it as the Host's default Login. Grant visibility and connection permission separately in Access rules.",
+                      "创建主机后，添加包含远程用户名及直连方式的登录配置，再将其设为主机默认登录配置。请在访问规则中分别授予可见及连接权限。",
+                    )}
+                  </p>
+                </details>
               </div>
             ) : (
               <div className="flex flex-col gap-4">
@@ -2268,16 +2276,16 @@ export function TeamWorkspace({
                       )}
                 </p>
 
-                <div className="flex flex-col gap-2">
+                <div className="ui-surface flex flex-col divide-y divide-border empty:hidden">
                   {sectionItems.map((item) => (
                     <article
                       key={item.id}
-                      className="ui-surface flex flex-wrap items-center justify-between gap-4 px-4 py-3"
+                      className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 hover:bg-inset/40 sm:gap-4"
                     >
-                      <div className="flex min-w-0 flex-1 items-center gap-3">
+                      <div className="flex min-w-0 grow basis-64 items-center gap-3">
                         <HostEgg seed={item.id} size="1.5rem" />
                         <div className="min-w-0">
-                          <h2 className="m-0 truncate text-sm font-medium text-foreground">
+                          <h2 className="m-0 text-sm font-medium wrap-anywhere text-foreground">
                             {resourceName(item)}
                           </h2>
                           {section === "access-profiles" ? (
@@ -2339,7 +2347,7 @@ export function TeamWorkspace({
                         </div>
                       </div>
 
-                      <div className="flex flex-wrap gap-2">
+                      <div className="ml-auto flex flex-wrap gap-2 max-sm:[&_button]:h-9">
                         <Button
                           variant="secondary"
                           size="sm"
@@ -2360,7 +2368,8 @@ export function TeamWorkspace({
                             : t("Edit", "编辑")}
                         </Button>
                         <Button
-                          variant="destructive"
+                          variant="ghost"
+                          className="text-attention hover:bg-attention/10"
                           size="sm"
                           disabled={
                             disabled ||

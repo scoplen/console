@@ -462,7 +462,7 @@ it("requires an inventory read after a lost delete and never repeats it", async 
     await request(...args);
     throw new RequestFailure("response_lost", 0, true);
   });
-  click("Continue");
+  click("Delete resource");
   await screen.findByText(/Choose Refresh view/);
   expect(create().hasAttribute("disabled")).toBe(true);
   click("Refresh view");

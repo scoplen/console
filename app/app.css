@@ -133,6 +133,16 @@
     overflow: hidden;
     overscroll-behavior: none;
   }
+  body {
+    font-size: 0.9375rem;
+    line-height: 1.5;
+  }
+  button,
+  input,
+  select,
+  textarea {
+    font: inherit;
+  }
   :focus-visible {
     outline: 2px solid var(--ring);
     outline-offset: 2px;
@@ -162,8 +172,8 @@
   }
   .ui-surface {
     border: var(--scoplen-border-width) solid var(--border);
-    border-radius: var(--scoplen-radius-lg);
-    background: var(--raised);
+    border-radius: var(--scoplen-radius-md);
+    background: color-mix(in srgb, var(--raised) 92%, var(--background));
     box-shadow: var(--scoplen-shadow-card);
   }
   .ui-control {
@@ -208,6 +218,18 @@
     border-color: var(--primary);
     box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 24%, transparent);
     outline: none;
+  }
+  .ui-content-width {
+    width: min(100%, var(--scoplen-content-max));
+    margin-inline: 0;
+  }
+  .ui-empty-surface {
+    width: min(100%, 36rem);
+    min-height: 15rem;
+    margin-inline: auto;
+    border: var(--scoplen-border-width) dashed var(--border-strong);
+    border-radius: var(--scoplen-radius-md);
+    background: color-mix(in srgb, var(--raised) 55%, transparent);
   }
 }
 

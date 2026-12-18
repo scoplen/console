@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-import { Edit2, Plus, Star, Trash2, X } from "lucide-react";
-import { useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { ChevronRight, Edit2, Plus, Star, Trash2, X } from "lucide-react";
+import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { EmptyState } from "~/components/scoplen/empty-state";
 import { HostEgg } from "~/components/scoplen/host-egg";
 import { Pick } from "~/components/scoplen/pick";
@@ -41,6 +41,9 @@ export function HostsWorkspace({
 }) {
   const { t } = useLocale();
   const [query, setQuery] = useState("");
+  const [missingOnly, setMissingOnly] = useState(false);
+  const detailsRef = useRef<HTMLElement>(null);
+  const revealDetails = useRef(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [blinks, setBlinks] = useState<Record<string, number>>({});
   const searchRef = useRef<HTMLInputElement>(null);
@@ -48,20 +51,21 @@ export function HostsWorkspace({
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return hosts;
     return hosts.filter((h) => {
       const f = h.data.fields;
+      if (missingOnly && f.default_profile) return false;
+      if (!q) return true;
       return (
         f.name.toLowerCase().includes(q) ||
         f.address.toLowerCase().includes(q) ||
         h.id.toLowerCase().includes(q)
       );
     });
-  }, [hosts, query]);
+  }, [hosts, query, missingOnly]);
 
   const selected = useMemo(
-    () => hosts.find((h) => h.id === selectedId) ?? null,
-    [hosts, selectedId],
+    () => filtered.find((h) => h.id === selectedId) ?? null,
+    [filtered, selectedId],
   );
 
   const groupNameMap = useMemo(() => {
@@ -75,6 +79,23 @@ export function HostsWorkspace({
     for (const r of routes) map.set(r.id, r.data.fields.name);
     return map;
   }, [routes]);
+
+  const attentionCount = useMemo(
+    () => hosts.filter((host) => !host.data.fields.default_profile).length,
+    [hosts],
+  );
+
+  function showDetails() {
+    const panel = detailsRef.current;
+    if (!panel) return;
+    panel.focus({ preventScroll: true });
+    panel.scrollIntoView?.({ block: "nearest" });
+  }
+
+  useLayoutEffect(() => {
+    if (revealDetails.current) showDetails();
+    revealDetails.current = false;
+  }, [selectedId]);
 
   function onListKeyDown(event: KeyboardEvent) {
     if (
@@ -115,26 +136,76 @@ export function HostsWorkspace({
       onKeyDown={onListKeyDown}
     >
       <div className="flex min-w-0 flex-1 flex-col gap-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        <section
+          aria-labelledby="host-status-heading"
+          className="hidden gap-2 sm:grid sm:grid-cols-3"
+        >
+          <h2 id="host-status-heading" className="sr-only">
+            {t("Team inventory status", "团队资产状态")}
+          </h2>
+          <article className="ui-surface min-w-0 px-3.5 py-3">
+            <p className="m-0 text-[0.6875rem] font-semibold tracking-[0.06em] text-muted-foreground uppercase">
+              {t("Hosts", "主机")}
+            </p>
+            <p className="mt-1 mb-0 text-xl font-semibold tabular-nums text-foreground">
+              {hosts.length}
+            </p>
+            <p className="mt-0.5 mb-0 text-xs text-muted-foreground">
+              {t("Visible in this team", "当前团队可见")}
+            </p>
+          </article>
+          <article className="ui-surface min-w-0 px-3.5 py-3">
+            <p className="m-0 text-[0.6875rem] font-semibold tracking-[0.06em] text-muted-foreground uppercase">
+              {t("Logins", "登录配置")}
+            </p>
+            <p className="mt-1 mb-0 text-xl font-semibold tabular-nums text-foreground">
+              {logins.length}
+            </p>
+            <p className="mt-0.5 mb-0 text-xs text-muted-foreground">
+              {t("Loaded access paths", "当前已加载访问路径")}
+            </p>
+          </article>
+          <article className={cn("ui-surface min-w-0 px-3.5 py-3", attentionCount > 0 && "border-attention/45")}>
+            <p className="m-0 text-[0.6875rem] font-semibold tracking-[0.06em] text-muted-foreground uppercase">
+              {t("Needs review", "需要检查")}
+            </p>
+            <p className={cn("mt-1 mb-0 text-xl font-semibold tabular-nums", attentionCount > 0 ? "text-attention" : "text-primary")}>
+              {attentionCount}
+            </p>
+            <p className="mt-0.5 mb-0 text-xs text-muted-foreground">
+              {t("Hosts without a default Login", "没有默认登录配置的主机")}
+            </p>
+          </article>
+        </section>
+        <div className="flex flex-wrap items-center gap-3">
           <SearchField
             ref={searchRef}
             label={t("Search hosts", "搜索主机")}
-            placeholder={t("Filter by name, address or ID…", "按名称、地址或 ID 筛选…")}
+            placeholder={t("Name, address or ID", "名称、地址或 ID")}
             clearLabel={t("Clear search", "清除搜索")}
             value={query}
             onChange={setQuery}
-            className="min-w-48 flex-1 sm:max-w-sm"
+            className="min-w-0 flex-1 basis-56 sm:max-w-sm"
           />
-          <Badge variant="outline" className="tabular-nums">
-            {filtered.length} {t("hosts", "台主机")}
-          </Badge>
+          <Button
+            variant={missingOnly ? "primary" : "outline"}
+            size="sm"
+            aria-pressed={missingOnly}
+            onClick={() => setMissingOnly(!missingOnly)}
+            className="h-9 tabular-nums"
+          >
+            {t("No default Login", "无默认登录配置")} · {attentionCount}
+          </Button>
+          <span role="status" className="ml-auto text-xs text-muted-foreground tabular-nums">
+            {t(`${filtered.length} of ${hosts.length} hosts`, `共 ${hosts.length} 台，显示 ${filtered.length} 台`)}
+          </span>
         </div>
 
         {filtered.length === 0 && !busy ? (
-          query.trim() ? (
+          query.trim() || missingOnly ? (
             <EmptyState mood="awake" look={{ x: -0.7, y: 0.2 }}>
               <p className="m-0 wrap-anywhere">
-                {t(
+                {missingOnly ? t("No loaded Hosts match these filters.", "当前已加载的主机中无匹配项。") : t(
                   `No hosts match “${query.trim()}”.`,
                   `没有匹配「${query.trim()}」的主机。`,
                 )}
@@ -143,9 +214,13 @@ export function HostsWorkspace({
                 variant="ghost"
                 size="sm"
                 className="mt-3"
-                onClick={() => setQuery("")}
+                onClick={() => {
+                  setQuery("");
+                  setMissingOnly(false);
+                  searchRef.current?.focus();
+                }}
               >
-                {t("Clear search", "清除搜索")}
+                {missingOnly ? t("Clear filters", "清除筛选") : t("Clear search", "清除搜索")}
               </Button>
             </EmptyState>
           ) : (
@@ -165,13 +240,12 @@ export function HostsWorkspace({
           <ul
             ref={listRef}
             aria-label={t("Hosts", "主机")}
-            className="m-0 flex list-none flex-col gap-1.5 p-0"
+            className="ui-surface m-0 flex list-none flex-col divide-y divide-border p-0"
           >
             {filtered.map((host, index) => {
               const isSelected = host.id === selected?.id;
               const f = host.data.fields;
               const missingDefault = !f.default_profile;
-              const groupIds = Object.keys(f.groups ?? {});
 
               return (
                 <li
@@ -183,10 +257,8 @@ export function HostsWorkspace({
                     }))
                   }
                   className={cn(
-                    "group relative flex flex-col rounded-lg border-(length:--scoplen-border-width) transition-[background-color,border-color,box-shadow] duration-(--duration-state) sm:flex-row sm:items-center",
-                    isSelected
-                      ? "border-border bg-raised shadow-(--scoplen-shadow-card)"
-                      : "border-transparent bg-raised/50 hover:bg-inset/70",
+                    "relative flex items-center transition-colors duration-(--duration-state) first:rounded-t-md last:rounded-b-md",
+                    isSelected ? "bg-primary/10" : "hover:bg-inset/60",
                   )}
                 >
                   {isSelected ? <Pick /> : null}
@@ -194,9 +266,15 @@ export function HostsWorkspace({
                     type="button"
                     data-host=""
                     aria-current={isSelected ? "true" : undefined}
-                    onClick={() => setSelectedId(host.id)}
+                    onClick={() => {
+                      if (isSelected) showDetails();
+                      else {
+                        revealDetails.current = true;
+                        setSelectedId(host.id);
+                      }
+                    }}
                     onKeyDown={(event) => moveSelection(event, index)}
-                    className="flex min-w-0 flex-1 items-center gap-3 rounded-lg py-3 pr-2 pl-4 text-left focus-visible:outline-offset-0"
+                    className="flex min-w-0 flex-1 items-center gap-3 rounded-md py-4 pr-2 pl-3 text-left focus-visible:outline-offset-0"
                   >
                     <HostEgg
                       seed={host.id}
@@ -207,7 +285,7 @@ export function HostsWorkspace({
                     />
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="truncate text-sm font-medium text-foreground">
+                        <span className="wrap-anywhere text-sm font-semibold text-foreground">
                           {f.name}
                         </span>
                         {f.favorite ? (
@@ -225,25 +303,14 @@ export function HostsWorkspace({
                           </Badge>
                         ) : null}
                       </div>
-                      <p className="select-text mt-0.5 mb-0 truncate font-mono text-xs text-muted-foreground">
-                        {f.address}:{f.port ?? 22} · {host.id}
+                      <p className="select-text mt-1 mb-0 font-mono text-xs wrap-anywhere text-muted-foreground">
+                        {f.address}:{f.port ?? 22}
                       </p>
-                      {groupIds.length > 0 ? (
-                        <div className="mt-1.5 flex flex-wrap gap-1">
-                          {groupIds.map((gid) => (
-                            <Tag
-                              key={gid}
-                              className="h-auto min-h-5 max-w-full wrap-anywhere whitespace-normal"
-                            >
-                              {groupNameMap.get(gid) ?? gid}
-                            </Tag>
-                          ))}
-                        </div>
-                      ) : null}
                     </div>
+                    <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground sm:hidden" />
                   </button>
 
-                  <div className="flex shrink-0 items-center justify-end gap-1 pr-2 pb-2 sm:pb-0">
+                  <div className="hidden shrink-0 items-center justify-end gap-1 pr-2 sm:flex">
                     <Button
                       variant="ghost"
                       size="sm"
@@ -273,8 +340,10 @@ export function HostsWorkspace({
 
       {selected ? (
         <aside
+          ref={detailsRef}
+          tabIndex={-1}
           aria-label={t("Host details", "主机详情")}
-          className="scoplen-slide-in ui-surface w-full shrink-0 p-5 wrap-anywhere lg:w-88"
+          className="scoplen-slide-in ui-surface w-full shrink-0 scroll-mt-4 p-4 wrap-anywhere focus:outline-none lg:sticky lg:top-4 lg:w-80 xl:w-88"
         >
           <div className="flex items-start justify-between gap-3">
             <div className="flex min-w-0 items-center gap-3">
@@ -297,8 +366,11 @@ export function HostsWorkspace({
             <button
               type="button"
               aria-label={t("Close details", "关闭详情")}
-              onClick={() => setSelectedId(null)}
-              className="grid size-7 shrink-0 place-items-center rounded-full text-muted-foreground hover:bg-inset hover:text-foreground"
+              onClick={() => {
+                listRef.current?.querySelector<HTMLButtonElement>('[aria-current="true"]')?.focus();
+                setSelectedId(null);
+              }}
+              className="grid size-9 shrink-0 place-items-center rounded-full text-muted-foreground hover:bg-inset hover:text-foreground"
             >
               <X aria-hidden="true" className="size-4" />
             </button>
@@ -386,6 +458,19 @@ export function HostsWorkspace({
               );
             })()}
           </div>
+
+          {Object.keys(selected.data.fields.groups ?? {}).length > 0 ? (
+            <div className="mt-4">
+              <h3 className="m-0 text-xs font-semibold text-muted-foreground">
+                {t("Host groups", "主机组")}
+              </h3>
+              {Object.keys(selected.data.fields.groups ?? {}).map((gid) => (
+                <p key={gid} className="select-text mt-1 mb-0 font-mono text-xs">
+                  {groupNameMap.get(gid) ?? gid}
+                </p>
+              ))}
+            </div>
+          ) : null}
 
           {selected.data.fields.notes ? (
             <div className="mt-4">
