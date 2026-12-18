@@ -21,7 +21,7 @@ export function EmptyState({
   return (
     <div
       className={cn(
-        "scoplen-rise flex flex-col items-center px-6 py-12 text-center text-sm text-muted-foreground",
+        "ui-empty-surface scoplen-rise flex flex-col items-center justify-center px-6 py-12 text-center text-sm text-muted-foreground",
         className,
       )}
     >

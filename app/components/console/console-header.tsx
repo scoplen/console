@@ -3,7 +3,6 @@ import { Palette } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { AppearanceDialog } from "~/components/scoplen/appearance-dialog";
 import { Mark } from "~/components/scoplen/mark";
-import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { useLocale } from "~/lib/locale";
 import { cn } from "~/lib/utils";
@@ -30,8 +29,8 @@ export interface ConsoleHeaderProps {
 }
 
 /**
- * Top application bar modeled on `scoplen/client`'s `Frame`: quiet stone chrome,
- * a raised brand pill led by the Scoplen mark, and inline theme/language/session controls.
+ * Top application bar modeled on `scoplen/client`'s `Frame`: quiet chrome,
+ * a compact brand lockup, and inline theme/language/session controls.
  */
 export function ConsoleHeader({
   contextLabel,
@@ -45,23 +44,24 @@ export function ConsoleHeader({
 
   return (
     <>
-      <header className="flex h-12 shrink-0 items-center justify-between gap-2 border-b-(length:--scoplen-border-width) border-border bg-background px-3 sm:px-4">
-        <div className="flex min-w-0 items-center gap-2">
-          <div className="flex h-8 shrink-0 items-center gap-2 rounded-md border-(length:--scoplen-border-width) border-border bg-raised px-3 shadow-(--scoplen-shadow-control)">
-            <Mark size="1.125rem" className="text-primary" />
+      <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b-(length:--scoplen-border-width) border-border bg-background px-4 sm:px-6">
+        <div className="flex min-w-0 items-center gap-3">
+          <div className="flex h-8 shrink-0 items-center gap-2">
+            <Mark size="1.25rem" className="text-primary" />
             <span
               lang="en"
               className={cn(
-                "font-serif text-sm font-medium text-foreground",
+                "font-serif text-[0.9375rem] font-medium tracking-[-0.01em] text-foreground",
                 sessionControls && "max-[380px]:sr-only",
               )}
             >
               Scoplen
             </span>
           </div>
-          <Badge variant="outline" className="hidden sm:inline-flex">
+          <span className="hidden h-4 w-px bg-border sm:block" aria-hidden="true" />
+          <span className="hidden text-[0.6875rem] font-semibold tracking-[0.08em] text-muted-foreground uppercase sm:inline">
             {contextLabel}
-          </Badge>
+          </span>
           {leftSlot}
         </div>
 

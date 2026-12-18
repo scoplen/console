@@ -35,6 +35,8 @@
   --scoplen-shadow-popover: 0 12px 32px -12px rgb(28 25 23 / 0.28), 0 0 0 1px rgb(28 25 23 / 0.06);
   --scoplen-shadow-overlay: 0 24px 64px -16px rgb(28 25 23 / 0.38), 0 0 0 1px rgb(28 25 23 / 0.06);
   --scoplen-press: scale(0.97);
+  --scoplen-content-max: 72rem;
+  --scoplen-sidebar-width: 15.5rem;
   --scoplen-font-display: var(--font-serif);
   --scoplen-display-weight: 500;
   --scoplen-display-tracking: -0.01em;
@@ -66,6 +68,8 @@
   --scoplen-shadow-popover: 0 12px 32px -12px rgb(0 0 0 / 0.6), 0 0 0 1px rgb(255 255 255 / 0.08);
   --scoplen-shadow-overlay: 0 24px 64px -16px rgb(0 0 0 / 0.7), 0 0 0 1px rgb(255 255 255 / 0.08);
   --scoplen-press: scale(0.97);
+  --scoplen-content-max: 72rem;
+  --scoplen-sidebar-width: 15.5rem;
   --scoplen-font-display: var(--font-serif);
   --scoplen-display-weight: 500;
   --scoplen-display-tracking: -0.01em;
@@ -99,6 +103,8 @@
   --scoplen-shadow-popover: 5px 5px 0 #111111;
   --scoplen-shadow-overlay: 8px 8px 0 #111111;
   --scoplen-press: translate(3px, 3px);
+  --scoplen-content-max: 72rem;
+  --scoplen-sidebar-width: 15.5rem;
   --scoplen-font-display: var(--font-sans);
   --scoplen-display-weight: 800;
   --scoplen-display-tracking: -0.025em;
@@ -130,6 +136,8 @@
   --scoplen-shadow-popover: 5px 5px 0 #ffd23f;
   --scoplen-shadow-overlay: 8px 8px 0 #ffd23f;
   --scoplen-press: translate(3px, 3px);
+  --scoplen-content-max: 72rem;
+  --scoplen-sidebar-width: 15.5rem;
   --scoplen-font-display: var(--font-sans);
   --scoplen-display-weight: 800;
   --scoplen-display-tracking: -0.025em;
@@ -163,6 +171,8 @@
   --scoplen-shadow-popover: 0 0 0 1px rgb(61 220 132 / 0.35), 0 0 28px -8px rgb(61 220 132 / 0.4);
   --scoplen-shadow-overlay: 0 0 0 1px rgb(61 220 132 / 0.4), 0 0 48px -12px rgb(61 220 132 / 0.45);
   --scoplen-press: scale(0.97);
+  --scoplen-content-max: 72rem;
+  --scoplen-sidebar-width: 15.5rem;
   --scoplen-font-display: var(--font-mono);
   --scoplen-display-weight: 600;
   --scoplen-display-tracking: 0;
@@ -196,6 +206,8 @@
   --scoplen-shadow-popover: 0 16px 40px -14px rgb(0 0 0 / 0.75), 0 0 0 1px rgb(167 139 250 / 0.14);
   --scoplen-shadow-overlay: 0 28px 72px -18px rgb(0 0 0 / 0.8), 0 0 0 1px rgb(167 139 250 / 0.16);
   --scoplen-press: scale(0.97);
+  --scoplen-content-max: 72rem;
+  --scoplen-sidebar-width: 15.5rem;
   --scoplen-font-display: var(--font-serif);
   --scoplen-display-weight: 500;
   --scoplen-display-tracking: -0.01em;
@@ -229,6 +241,8 @@
   --scoplen-shadow-popover: 0 14px 36px -14px rgb(120 20 60 / 0.3), 0 0 0 1px rgb(194 24 91 / 0.08);
   --scoplen-shadow-overlay: 0 26px 64px -18px rgb(120 20 60 / 0.38), 0 0 0 1px rgb(194 24 91 / 0.08);
   --scoplen-press: scale(0.96);
+  --scoplen-content-max: 72rem;
+  --scoplen-sidebar-width: 15.5rem;
   --scoplen-font-display: var(--font-serif);
   --scoplen-display-weight: 500;
   --scoplen-display-tracking: -0.01em;
@@ -260,6 +274,8 @@
   --scoplen-shadow-popover: 0 14px 36px -14px rgb(0 0 0 / 0.7), 0 0 0 1px rgb(244 143 177 / 0.12);
   --scoplen-shadow-overlay: 0 26px 64px -18px rgb(0 0 0 / 0.75), 0 0 0 1px rgb(244 143 177 / 0.14);
   --scoplen-press: scale(0.96);
+  --scoplen-content-max: 72rem;
+  --scoplen-sidebar-width: 15.5rem;
   --scoplen-font-display: var(--font-serif);
   --scoplen-display-weight: 500;
   --scoplen-display-tracking: -0.01em;
