@@ -152,7 +152,10 @@ export function ChoiceSelect({
         </span>
         <ChevronDown
           aria-hidden="true"
-          className="size-4 shrink-0 text-muted-foreground"
+          className={cn(
+            "size-4 shrink-0 text-muted-foreground transition-transform duration-(--duration-state) ease-(--ease-out)",
+            open && !disabled && "rotate-180",
+          )}
         />
       </button>
       {open && !disabled ? (
@@ -166,7 +169,7 @@ export function ChoiceSelect({
             options[active] ? `${id}-option-${active}` : undefined
           }
           onKeyDown={navigate}
-          className="scoplen-rise absolute top-full right-0 left-0 z-50 m-0 mt-1.5 max-h-72 list-none overflow-y-auto rounded-lg border-(length:--scoplen-border-width) border-border bg-raised p-1 text-foreground shadow-(--scoplen-shadow-popover) outline-none"
+          className="scoplen-popover absolute top-full right-0 left-0 z-50 m-0 mt-1.5 max-h-72 list-none overflow-y-auto rounded-lg border-(length:--scoplen-border-width) border-border bg-raised p-1 text-foreground shadow-(--scoplen-shadow-popover) outline-none"
         >
           {options.map((option, index) => {
             const isSelected = value === option.id;

@@ -69,6 +69,24 @@ it("keeps the team selector outside the menu and restores focus on Escape", asyn
   expect(menu.getAttribute("aria-expanded")).toBe("false");
 });
 
+it("moves through host details without losing keyboard focus or retaining the previous host", async () => {
+  await mount();
+  const hosts = within(screen.getByRole("list", { name: "Hosts" }));
+  const first = hosts.getByRole("button", { name: /^prod-api-01/ });
+  const second = hosts.getByRole("button", { name: /^db-replica-02/ });
+  const details = () => screen.getByRole("complementary", { name: "Host details" });
+  fireEvent.click(first);
+  expect(document.activeElement).toBe(details());
+  first.focus();
+  fireEvent.keyDown(first, { key: "ArrowDown" });
+  expect(document.activeElement).toBe(second);
+  expect(details().textContent).toContain("db-replica-02");
+  expect(details().textContent).not.toContain("prod-api-01");
+  click("Close details");
+  expect(document.activeElement).toBe(second);
+  expect(screen.queryByRole("complementary", { name: "Host details" })).toBeNull();
+});
+
 it("dismisses optional setup steps only for the reviewed team and login", async () => {
   const { transport } = await mount();
   click("Team settings");

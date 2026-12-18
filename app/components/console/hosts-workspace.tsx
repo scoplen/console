@@ -340,6 +340,7 @@ export function HostsWorkspace({
 
       {selected ? (
         <aside
+          key={selected.id}
           ref={detailsRef}
           tabIndex={-1}
           aria-label={t("Host details", "主机详情")}

@@ -1141,7 +1141,7 @@ export function TeamWorkspace({
             ) : null}
 
             {team ? (
-              <div className="flex flex-col gap-4 pt-1">
+              <div className="scoplen-section flex flex-col gap-4 pt-1">
                 <div className="flex items-center gap-2.5 border-b border-border pb-3">
                   <HostEgg seed={team.id} size="1.5rem" active />
                   <div className="min-w-0 flex-1">
@@ -1211,7 +1211,10 @@ export function TeamWorkspace({
           aria-busy={busy || importBusy || issuerBusy}
           className="min-h-0 min-w-0 flex-1 overflow-y-auto px-4 py-4 focus:outline-none sm:px-7 sm:py-7 lg:px-10"
         >
-          <div className="ui-content-width flex flex-col gap-4 sm:gap-6">
+          <div
+            key={createTeam ? "create" : section}
+            className="scoplen-section ui-content-width flex flex-col gap-4 sm:gap-6"
+          >
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4 sm:pb-5">
               <div className="min-w-0">
                 <p className="m-0 text-xs font-medium wrap-anywhere text-muted-foreground">

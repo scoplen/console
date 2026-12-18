@@ -54,10 +54,10 @@
   }
   *,
   *::before,
-  *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+  *::after,
+  *::backdrop {
+    animation: none !important;
+    transition: none !important;
     scroll-behavior: auto !important;
   }
 }
@@ -254,7 +254,15 @@ dialog.scoplen-dialog::backdrop {
   backdrop-filter: blur(2px);
 }
 dialog.scoplen-dialog[open] {
-  animation: scoplen-rise var(--duration-overlay) var(--ease-spring);
+  animation: scoplen-rise var(--duration-overlay) var(--ease-out);
+}
+dialog.scoplen-dialog[open]::backdrop {
+  animation: scoplen-dim var(--duration-state) var(--ease-out);
+}
+@keyframes scoplen-dim {
+  from {
+    opacity: 0;
+  }
 }
 
 /* Lockup scale presets (no inline fontSize style attributes). */
@@ -343,7 +351,7 @@ dialog.scoplen-dialog[open] {
 }
 
 .scoplen-rise {
-  animation: scoplen-rise var(--duration-expressive) var(--ease-out);
+  animation: scoplen-rise var(--duration-overlay) var(--ease-out);
 }
 @keyframes scoplen-rise {
   from {
@@ -357,7 +365,88 @@ dialog.scoplen-dialog[open] {
 }
 @keyframes scoplen-slide-in {
   from {
+    opacity: 0.35;
+    transform: translateX(10px);
+  }
+}
+@media (width < 64rem) {
+  .scoplen-slide-in {
+    animation-name: scoplen-reveal;
+  }
+}
+
+/* Keep the frame still when the user moves between team areas. */
+.scoplen-section,
+[data-slot="alert"],
+#team-setup-steps > li {
+  animation: scoplen-reveal var(--duration-state) var(--ease-out);
+}
+@keyframes scoplen-reveal {
+  from {
+    opacity: 0.45;
+    transform: translateY(4px);
+  }
+}
+
+.scoplen-popover {
+  transform-origin: top;
+  animation: scoplen-open var(--duration-state) var(--ease-out);
+}
+@keyframes scoplen-open {
+  from {
     opacity: 0;
-    transform: translateX(16px);
+    transform: translateY(-4px) scaleY(0.97);
+  }
+}
+
+@media (width < 48rem) and (prefers-reduced-motion: no-preference) {
+  /* A zero flex basis would snap the workspace to its final height. */
+  #team-menu:has(nav) {
+    flex: 0 1 auto;
+    interpolate-size: allow-keywords;
+    transition:
+      height var(--duration-overlay) var(--ease-out),
+      opacity var(--duration-state) var(--ease-out),
+      padding-bottom var(--duration-overlay) var(--ease-out),
+      display var(--duration-overlay) allow-discrete;
+  }
+  #team-menu.hidden {
+    height: 0;
+    padding-bottom: 0;
+    opacity: 0;
+    pointer-events: none;
+    interactivity: inert;
+  }
+  @starting-style {
+    #team-menu.flex:has(nav) {
+      height: 0;
+      padding-bottom: 0;
+      opacity: 0;
+    }
+  }
+  @supports not (interactivity: inert) {
+    #team-menu.hidden {
+      visibility: hidden;
+    }
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @supports (interpolate-size: allow-keywords) {
+    details::details-content {
+      interpolate-size: allow-keywords;
+      block-size: 0;
+      overflow: clip;
+      overflow-clip-margin: 4px;
+      opacity: 0;
+      transition:
+        block-size var(--duration-overlay) var(--ease-out),
+        opacity var(--duration-state) var(--ease-out),
+        content-visibility var(--duration-overlay) allow-discrete;
+    }
+    details[open]::details-content {
+      block-size: auto;
+      opacity: 1;
+    }
   }
 }
