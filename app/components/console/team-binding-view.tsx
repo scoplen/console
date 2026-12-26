@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { ChoiceSelect } from "~/components/scoplen/choice-select";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
 import {
@@ -8,7 +9,7 @@ import {
   CardDescription,
   CardHeader,
 } from "~/components/ui/card";
-import { FieldGroup, FormField } from "~/components/ui/field";
+import { FieldGroup } from "~/components/ui/field";
 import { useLocale } from "~/lib/locale";
 import type {
   HostedTeamBindingAttempt,
@@ -17,6 +18,7 @@ import type {
 } from "~/lib/protocol/generated/api";
 import { RequestFailure, type TeamApi } from "~/lib/protocol/team";
 import { approveTeamBinding, reviewTeamBinding } from "~/lib/protocol/team-binding";
+import type { BindingHost } from "~/lib/team-frame";
 import { ConsoleHeader, type ConsoleHeaderProps } from "./console-header";
 
 type Translate = (en: string, zh: string) => string;
@@ -62,9 +64,11 @@ function failureMessage(error: unknown, t: Translate) {
 function BindingFrame({
   children,
   sessionControls,
+  embedded,
 }: {
   children: ReactNode;
   sessionControls?: ConsoleHeaderProps["sessionControls"];
+  embedded?: boolean;
 }) {
   const { t } = useLocale();
   return (
@@ -73,7 +77,9 @@ function BindingFrame({
         contextLabel={t("Team binding", "团队绑定")}
         sessionControls={sessionControls}
       />
-      <main className="mx-auto w-full max-w-2xl px-4 py-8 sm:px-6 lg:py-12">
+      <main className={embedded
+        ? "mx-auto w-full max-w-2xl"
+        : "mx-auto w-full max-w-2xl px-4 py-8 sm:px-6 lg:py-12"}>
         {children}
       </main>
     </div>
@@ -104,12 +110,14 @@ export function TeamBindingUnavailable() {
 export function TeamBindingView({
   api,
   attempt,
+  bindingHost,
   session,
   onLock,
   onSignOut,
 }: {
   api: TeamApi;
   attempt: string;
+  bindingHost?: BindingHost;
   session: {
     busy: boolean;
     blocked: boolean;
@@ -144,7 +152,7 @@ export function TeamBindingView({
     else if (review) (bindingResult.current ?? reviewDetails.current)?.focus();
   }, [session.message, session.busy, failure, review, busy]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     mounted.current = true;
     return () => { mounted.current = false; };
   }, []);
@@ -204,9 +212,12 @@ export function TeamBindingView({
         attempt,
         review?.attempt,
       );
-      if (mounted.current) {
-        setReview({ organization: target, attempt: result, needsCheck: false });
+      if (!mounted.current) return;
+      if (bindingHost && result.hosting_origin !== bindingHost.origin) {
+        throw new RequestFailure("invalid_response", 200);
       }
+      setReview({ organization: target, attempt: result, needsCheck: false });
+      if (result.status !== "pending") bindingHost?.notify(result);
     });
   }
 
@@ -225,6 +236,7 @@ export function TeamBindingView({
         );
         if (mounted.current) {
           setReview({ ...original, attempt: result, needsCheck: false });
+          bindingHost?.notify(result);
         }
       } catch (error) {
         if (mounted.current && error instanceof RequestFailure && !error.changed) {
@@ -250,6 +262,7 @@ export function TeamBindingView({
   ];
   return (
     <BindingFrame
+      embedded={Boolean(bindingHost)}
       sessionControls={{
         busy: session.busy,
         lockDisabled: false,
@@ -260,19 +273,19 @@ export function TeamBindingView({
         onSignOut,
       }}
     >
-      <Card>
-        <CardHeader className="grid-cols-1">
-          <h1 className="ui-display m-0 text-2xl">
+      <Card className={bindingHost && "border-0 bg-transparent shadow-none"}>
+        <CardHeader className={bindingHost ? "grid-cols-1 px-4 sm:px-6" : "grid-cols-1"}>
+          <h1 className={bindingHost ? "ui-display m-0 text-xl" : "ui-display m-0 text-2xl"}>
             {t("Confirm team binding", "确认团队绑定")}
           </h1>
-          <CardDescription>
+          {!bindingHost && <CardDescription>
             {t(
               "Confirm that the hosted allocation belongs to the selected Scoplen organization.",
               "请确认此托管分配归属于所选的 Scoplen 组织。",
             )}
-          </CardDescription>
+          </CardDescription>}
         </CardHeader>
-        <CardContent className="flex flex-col gap-4">
+        <CardContent className={bindingHost ? "flex flex-col gap-4 px-4 sm:px-6" : "flex flex-col gap-4"}>
           {session.message || failure ? (
             <Alert variant="destructive" role="alert">
               <AlertDescription>
@@ -295,26 +308,22 @@ export function TeamBindingView({
               {owners.length ? (
                 <form onSubmit={(event) => { event.preventDefault(); readReview(); }}>
                   <FieldGroup>
-                    <FormField label={t("Organization", "组织")} htmlFor="binding-organization">
-                      <select
-                        id="binding-organization"
-                        value={selected}
-                        onChange={(event) => {
-                          setSelected(event.currentTarget.value);
-                          setFailure(undefined);
-                        }}
-                        disabled={disabled}
-                        required
-                        className="ui-select h-10 w-full px-3 text-sm"
-                      >
-                        <option value="">{t("Select an organization", "选择组织")}</option>
-                        {owners.map((item) => (
-                          <option key={item.id} value={item.id}>
-                            {item.data.name} ({item.id.slice(-8)})
-                          </option>
-                        ))}
-                      </select>
-                    </FormField>
+                    <ChoiceSelect
+                      label={t("Organization", "组织")}
+                      placeholder={t("Select an organization", "选择组织")}
+                      wrap
+                      value={selected}
+                      options={owners.map(({ id, data }) => ({
+                        id,
+                        label: `${data.name} (${id.slice(-8)})`,
+                        detail: id,
+                      }))}
+                      onChange={(id) => {
+                        setSelected(id);
+                        setFailure(undefined);
+                      }}
+                      disabled={disabled}
+                    />
                     <Button type="submit" variant="primary" className="self-start" disabled={disabled || !organization}>
                       {t("Review binding", "审阅绑定")}
                     </Button>
@@ -329,8 +338,12 @@ export function TeamBindingView({
                 <Alert>
                   <AlertTitle>{t("Owner access is required", "需要所有者权限")}</AlertTitle>
                   <AlertDescription>
-                    {t("Open the team console to create or check your organization, then reopen this request from the hosting service.", "请打开团队控制台创建或检查您的组织，再从托管服务重新打开绑定请求。")}{" "}
-                    <a href="/" className="underline">{t("Open team console", "打开团队控制台")}</a>
+                    {bindingHost ? t("Sign out and use the organization Owner’s Scoplen Account.", "请退出登录，改用组织所有者的 Scoplen 账号。") : (
+                      <>
+                        {t("Open the team console to create or check your organization, then reopen this request from the hosting service.", "请打开团队控制台创建或检查您的组织，再从托管服务重新打开绑定请求。")}{" "}
+                        <a href="/" className="underline">{t("Open team console", "打开团队控制台")}</a>
+                      </>
+                    )}
                   </AlertDescription>
                 </Alert>
               )}
@@ -365,7 +378,11 @@ export function TeamBindingView({
                           : t("Hosting service received the confirmation", "托管服务已收到确认")}
                       </AlertTitle>
                       <AlertDescription>
-                        {status === "approved"
+                        {bindingHost
+                          ? status === "approved"
+                            ? t("Finish binding on this page before signing out.", "请在本页完成绑定后再退出登录。")
+                            : t("Check the final status on this page.", "请在本页查看最终状态。")
+                          : status === "approved"
                           ? t("Return to your hosting service to finish the binding before signing out. Check here to see whether it received your confirmation.", "请在退出登录前返回托管服务完成绑定。您可以在这里检查托管服务是否已收到确认。")
                           : t("Return to your hosting service to check the final binding status.", "请返回托管服务查看最终绑定结果。")}
                       </AlertDescription>

@@ -29,6 +29,7 @@ export interface InvitationHandle {
 
 export function InvitationPanel({
   api,
+  embedded = false,
   shared,
   organization,
   ownerAllowed,
@@ -42,6 +43,7 @@ export function InvitationPanel({
   disabled = false,
 }: {
   api: TeamApi;
+  embedded?: boolean;
   shared: InvitationCrypto;
   organization?: string;
   ownerAllowed: boolean;
@@ -249,7 +251,10 @@ export function InvitationPanel({
 
                 {pending.canReveal ? (
                   <div className="flex flex-col gap-3 rounded-lg border-(length:--scoplen-border-width) border-border bg-inset/35 p-4">
-                    <FormField label={t("Invitation link", "邀请链接")}>
+                    <FormField
+                      label={t("Invitation link", "邀请链接")}
+                      hint={embedded ? t("Ask the recipient to paste this link under Join in the hosting service.", "请让接收者在托管服务的“加入”中粘贴链接。") : undefined}
+                    >
                       <Input
                         readOnly
                         className="font-mono text-xs"

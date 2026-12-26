@@ -8,8 +8,13 @@ import { PasswordWorkerLogin } from "~/lib/protocol/password-worker-client";
 import { passwordWorkerFactory } from "~/lib/protocol/password-worker-factory";
 import type { TeamApi } from "~/lib/protocol/team";
 import workerUrl from "~/lib/protocol/password-worker?worker&url";
+import type { TeamHost } from "~/lib/team-frame";
 
 export default function TeamConsoleRoute() {
+  return <TeamConsolePage />;
+}
+
+export function TeamConsolePage({ teamHost }: { teamHost?: TeamHost }) {
   const [ready, setReady] = useState(false);
   const [demo, setDemo] = useState<{ api: TeamApi; username: string }>();
   const [entry] = useState(getBootEntry);
@@ -20,7 +25,7 @@ export default function TeamConsoleRoute() {
     setReady(true);
     if (
       import.meta.env.DEV &&
-      entry.kind !== "binding" &&
+      entry.kind === "account" &&
       typeof window !== "undefined" &&
       new URLSearchParams(window.location.search).get("demo") === "1"
     ) {
@@ -66,6 +71,7 @@ export default function TeamConsoleRoute() {
       shared={sharedBrowser}
       initialTarget={entry.kind === "account" ? entry.target : undefined}
       bindingAttempt={bindingAttempt}
+      teamHost={teamHost}
       invalidLink={entry.invalidLink}
       unavailable={demo ? undefined : unavailable}
       demoWorkspace={demo}

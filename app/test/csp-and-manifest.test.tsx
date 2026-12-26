@@ -121,6 +121,7 @@ describe("scoplen-server manifest.json v1 compliance", () => {
     expect(total).toBeLessThanOrEqual(16 * 1024 * 1024);
 
     const html = readFileSync(join(distRoot, "index.html"), "utf8");
+    expect(html).toContain('<meta name="scoplen-hosted-binding" content="1">');
     expect(html).not.toMatch(/<script(?![^>]*\bsrc=)[^>]*>/i);
     expect(html).not.toMatch(/\sstyle\s*=/i);
     expect(html).not.toMatch(/https?:\/\//i);

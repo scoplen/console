@@ -8,13 +8,19 @@ at `/operator`.
 
 ## Connect a hosted team
 
+On a managed deployment, open the team's management panel in your hosting
+service. Check the deployment address and use your Scoplen Account. Choose
+**Create** if the deployment permits it, or **Join** to paste an
+invitation link. Use the panel for team administration. The deployment
+may disable standalone Console links.
+
 Start from the binding request in your hosting service. Your Scoplen Server
 must support hosted team binding. Sign in as a current Organization Owner
 and select the Organization you want to connect. Check the deployment,
 hosting service origin, tenant, allocation and deadline before approving.
 
-Keep the Console tab open and return to the hosting service to complete
-the binding before signing out. Choose **Check confirmation** in the Console
+Keep the approval panel or tab open and complete the binding in your
+hosting service before signing out. Choose **Check confirmation** in Scoplen
 to see whether the service received your approval. This checks the same
 request without submitting another approval. Check the final binding status
 in the hosting service. If you reload the Console, reopen the request from

@@ -18,6 +18,7 @@ import type { InventoryOpenSshParser } from "~/lib/protocol/inventory-openssh";
 import type { RuleGenerator } from "~/lib/protocol/rule-generator";
 import type { InvitationCrypto } from "~/lib/protocol/invitation";
 import { TeamApi } from "~/lib/protocol/team";
+import type { TeamHost } from "~/lib/team-frame";
 import { cn } from "~/lib/utils";
 import { ConsoleHeader } from "./console-header";
 import { TeamBindingUnavailable, TeamBindingView } from "./team-binding-view";
@@ -126,6 +127,7 @@ export function AccountApp({
   shared,
   initialTarget,
   bindingAttempt,
+  teamHost,
   invalidLink,
   unavailable,
   demoWorkspace,
@@ -140,12 +142,18 @@ export function AccountApp({
   };
   initialTarget?: JoinTarget;
   bindingAttempt?: string | null;
+  teamHost?: TeamHost;
   invalidLink: boolean;
   unavailable?: "https" | "browser";
   demoWorkspace?: { api: TeamApi; username: string };
 }) {
   const { t } = useLocale();
   const binding = bindingAttempt !== undefined;
+  const contextLabel = binding
+    ? t("Team binding", "团队绑定")
+    : teamHost
+      ? t("Teams", "团队")
+      : t("Team console", "团队控制台");
   const [, redraw] = useReducer((value: number) => value + 1, 0);
   const [api, setApi] = useState<TeamApi | undefined>(demoWorkspace?.api);
   const [username, setUsername] = useState(demoWorkspace?.username ?? "");
@@ -175,8 +183,8 @@ export function AccountApp({
   const cancel = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
-    document.title = `Scoplen · ${binding ? t("Team binding", "团队绑定") : t("Team console", "团队控制台")}`;
-  }, [binding, t]);
+    document.title = `Scoplen · ${contextLabel}`;
+  }, [contextLabel]);
 
   useEffect(() => client?.subscribe(redraw), [client]);
 
@@ -271,7 +279,9 @@ export function AccountApp({
     }
   }
 
-  if (bindingAttempt === null) return <TeamBindingUnavailable />;
+  if (bindingAttempt === null || (teamHost && (teamHost.kind === "binding") !== binding)) {
+    return <TeamBindingUnavailable />;
+  }
 
   if ((client?.authenticated || demoWorkspace) && api) {
     const expired = client?.logoutState === "expired";
@@ -295,6 +305,7 @@ export function AccountApp({
           key={`${bindingAttempt}:${api.transport.sessionGeneration}`}
           api={api}
           attempt={bindingAttempt}
+          bindingHost={teamHost?.kind === "binding" ? teamHost : undefined}
           session={session}
           onLock={() => lock("locked_locally")}
           onSignOut={signOut}
@@ -304,6 +315,7 @@ export function AccountApp({
     return (
       <TeamWorkspace
         api={api}
+        embedded={Boolean(teamHost)}
         username={username}
         shared={shared}
         initialTarget={initialTarget}
@@ -355,9 +367,9 @@ export function AccountApp({
   return (
     <div className="flex h-dvh flex-col overflow-hidden bg-background text-foreground">
       <ConsoleHeader
-        contextLabel={binding ? t("Team binding", "团队绑定") : t("Team console", "团队控制台")}
+        contextLabel={contextLabel}
         crossLink={
-          binding
+          binding || teamHost
             ? undefined
             : { href: "/operator", label: t("Operator access", "Operator 入口") }
         }
@@ -370,48 +382,63 @@ export function AccountApp({
       >
         <div className={cn(
           "mx-auto grid grid-cols-1 gap-6 px-4 py-8 wrap-anywhere sm:px-6 lg:items-start lg:py-12",
-          binding ? "max-w-xl" : "max-w-5xl lg:grid-cols-[minmax(0,1.25fr)_minmax(18rem,0.9fr)]",
+          binding || teamHost ? "max-w-xl" : "max-w-5xl lg:grid-cols-[minmax(0,1.25fr)_minmax(18rem,0.9fr)]",
+          teamHost && "py-5 lg:py-6",
         )}>
-          <Card className="scoplen-rise p-6 sm:p-8">
-            <div className="flex items-start gap-4">
-              <div
-                className={
-                  hasError
-                    ? "grid size-14 shrink-0 place-items-center rounded-xl border-(length:--scoplen-border-width) border-border bg-inset/60 text-attention"
-                    : "grid size-14 shrink-0 place-items-center rounded-xl border-(length:--scoplen-border-width) border-border bg-inset/60 text-primary"
-                }
-              >
-                <Mark
-                  size="2.75rem"
-                  mood={markMood}
-                  look={
-                    focusField === "username" ? { x: 0, y: 0.35 } : undefined
-                  }
-                  gesture={gesture}
-                />
-              </div>
-              <div className="min-w-0 flex-1">
-                <p className="m-0 font-mono text-xs tracking-wide text-muted-foreground uppercase">
-                  {binding
-                    ? t("Team binding", "团队绑定")
-                    : initialTarget
-                      ? t("Team invitation", "团队邀请")
-                      : t("Existing Account", "现有账号")}
-                </p>
+          <Card className={teamHost ? "min-w-0 border-0 bg-transparent p-0 shadow-none" : "scoplen-rise p-6 sm:p-8"}>
+            {teamHost ? (
+              <div>
                 <h1
                   id="account-title"
                   ref={title}
                   tabIndex={-1}
-                  className="ui-display mt-1 mb-0 text-2xl leading-tight outline-none sm:text-3xl"
+                  className="ui-display m-0 text-xl outline-none"
                 >
-                  {binding
-                    ? t("Sign in to confirm the binding", "登录以确认绑定")
-                    : t("Sign in to your teams", "登录您的团队")}
+                  {binding ? t("Sign in as an Owner", "以所有者身份登录") : t("Sign in to your teams", "登录您的团队")}
                 </h1>
+                <p className="mt-1 mb-0 font-mono text-sm text-muted-foreground select-text">{hostLabel}</p>
               </div>
-            </div>
+            ) : (
+              <div className="flex items-start gap-4">
+                <div
+                  className={
+                    hasError
+                      ? "grid size-14 shrink-0 place-items-center rounded-xl border-(length:--scoplen-border-width) border-border bg-inset/60 text-attention"
+                      : "grid size-14 shrink-0 place-items-center rounded-xl border-(length:--scoplen-border-width) border-border bg-inset/60 text-primary"
+                  }
+                >
+                  <Mark
+                    size="2.75rem"
+                    mood={markMood}
+                    look={
+                      focusField === "username" ? { x: 0, y: 0.35 } : undefined
+                    }
+                    gesture={gesture}
+                  />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="m-0 font-mono text-xs tracking-wide text-muted-foreground uppercase">
+                    {binding
+                      ? t("Team binding", "团队绑定")
+                      : initialTarget
+                        ? t("Team invitation", "团队邀请")
+                        : t("Existing Account", "现有账号")}
+                  </p>
+                  <h1
+                    id="account-title"
+                    ref={title}
+                    tabIndex={-1}
+                    className="ui-display mt-1 mb-0 text-2xl leading-tight outline-none sm:text-3xl"
+                  >
+                    {binding
+                      ? t("Sign in to confirm the binding", "登录以确认绑定")
+                      : t("Sign in to your teams", "登录您的团队")}
+                  </h1>
+                </div>
+              </div>
+            )}
 
-            <p className="select-text m-0 text-sm leading-relaxed text-muted-foreground">
+            {!teamHost && <p className="select-text m-0 text-sm leading-relaxed text-muted-foreground">
               {binding
                 ? t(
                     "Use your Scoplen Account on this deployment. The organization’s current Owner can review and approve the hosting request.",
@@ -421,7 +448,7 @@ export function AccountApp({
                     "Manage your teams, members and shared access with your existing Account. Use this deployment's exact username and password.",
                     "使用现有账号管理团队、成员及共享访问。请输入此部署的精确用户名及密码。",
                   )}
-            </p>
+            </p>}
 
             {unavailableText ? (
               <Alert variant="destructive" role="alert">
@@ -496,13 +523,13 @@ export function AccountApp({
             >
               <fieldset
                 disabled={Boolean(unavailable) || !client}
-                className="m-0 border-0 p-0"
+                className="m-0 min-w-0 border-0 p-0"
               >
                 <FieldGroup>
                   <FormField
                     label={t("Username", "用户名")}
                     htmlFor="scoplen-login-username"
-                    hint={t(
+                    hint={teamHost ? undefined : t(
                       "Use the exact deployment username. An email address is not a username alias.",
                       "请使用此部署的精确用户名。电子邮件地址不是用户名别名。",
                     )}
@@ -527,7 +554,7 @@ export function AccountApp({
                   <FormField
                     label={t("Account password", "账号密码")}
                     htmlFor="scoplen-login-password"
-                    hint={t(
+                    hint={teamHost ? undefined : t(
                       "Argon2 verification runs inside an isolated Web Worker.",
                       "密码校验在隔离的 Web Worker 中执行，不离开本机。",
                     )}
@@ -572,7 +599,7 @@ export function AccountApp({
               </fieldset>
             </form>
 
-            {!binding && (
+            {!binding && !teamHost && (
               <p className="select-text m-0 border-t border-border pt-4 text-xs leading-relaxed text-muted-foreground">
                 {t(
                   "Create an Account, recover a password and open a Personal vault in the desktop app. This console does not open SSH sessions.",
@@ -582,7 +609,7 @@ export function AccountApp({
             )}
           </Card>
 
-          {!binding && <div className="flex flex-col gap-4">
+          {!binding && !teamHost && <div className="flex flex-col gap-4">
             <Card>
               <CardHeader className="flex flex-wrap items-center justify-between">
                 <CardTitle as="h2">

@@ -24,6 +24,29 @@ The preview uses sample events and cannot verify a deployment's signatures.
 To test sign-in, [serve the production build](README.md#deploy-the-console)
 from the same HTTPS origin as Scoplen Server.
 
+## Embed team management
+
+Configure the [Server's hosted Team profile](https://github.com/scoplen/server/blob/main/docs/architecture.md#hosted-team-binding)
+with a trusted hosting origin and disable standalone access. Use the
+complete production bundle. Its `scoplen-hosted-binding` metadata identifies
+support for both embedded pages. The deployment and host must have distinct
+HTTPS origins.
+
+Use `referrerpolicy="origin"` on the iframe. All ancestors must use the
+registered hosting origin. After load, the top-level window sends the probe
+to the iframe's window using the exact deployment origin as target.
+
+| Page | Probe type | Reply type | Additional field |
+| --- | --- | --- | --- |
+| `/manage-team` | `scoplen.team-management.probe` | `scoplen.team-management.ready` | None |
+| `/bind-team#<attempt_id>` | `scoplen.team-binding.probe` | `scoplen.team-binding.ready`, then `scoplen.team-binding.approved` | `attempt_id` on each message |
+
+Send only `type` and the indicated field. Use the exact UUID from the
+binding request. Check each reply's source window, origin, shape and
+request ID where applicable. Keep credentials and account details inside
+Scoplen. Treat approval as a cue to complete or check the original request
+with the hosting service. Only the service can confirm the final binding.
+
 ## Check your changes
 
 ```sh

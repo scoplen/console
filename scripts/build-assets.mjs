@@ -88,6 +88,7 @@ const html = `<!DOCTYPE html>
 <html lang="en" data-theme="paper" data-scheme="light">
   <head>
     <meta charset="utf-8" />
+    <meta name="scoplen-hosted-binding" content="1">
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Scoplen</title>
 ${cssTags}

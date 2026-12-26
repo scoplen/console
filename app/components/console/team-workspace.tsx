@@ -137,6 +137,7 @@ const navGroups: { titleEn: string; titleZh: string; items: Section[] }[] = [
 
 export function TeamWorkspace({
   api,
+  embedded = false,
   username,
   shared,
   initialTarget,
@@ -145,6 +146,7 @@ export function TeamWorkspace({
   onSignOut,
 }: {
   api: TeamApi;
+  embedded?: boolean;
   username: string;
   shared: {
     invitations: InvitationCrypto;
@@ -1000,7 +1002,7 @@ export function TeamWorkspace({
   return (
     <div className="flex h-dvh flex-col overflow-hidden bg-background text-foreground">
       <ConsoleHeader
-        contextLabel={t("Team console", "团队控制台")}
+        contextLabel={embedded ? t("Teams", "团队") : t("Team console", "团队控制台")}
         rightSlot={
           <div className="hidden max-w-52 items-center gap-2 border-l border-border pl-3 lg:flex">
             <HostEgg seed={profile?.id ?? username} size="0.875rem" active />
@@ -1908,6 +1910,7 @@ export function TeamWorkspace({
                 {inviteForm ? (
                   <InvitationPanel
                     key={`create:${team.id}:${api.transport.sessionGeneration}`}
+                    embedded={embedded}
                     disabled={session.busy || Boolean(pending.current)}
                     api={api}
                     shared={shared.invitations}

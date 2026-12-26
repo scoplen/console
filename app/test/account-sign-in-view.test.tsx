@@ -17,7 +17,7 @@ afterEach(() => {
 
 const button = (name: string) => screen.getByRole("button", { name });
 
-function mount(options: { login?: PasswordLogin; binding?: boolean } = {}) {
+function mount(options: { login?: PasswordLogin; binding?: boolean; embedded?: boolean } = {}) {
   const client = new AccountClient("https://console.example", options.login ?? { run: vi.fn() });
   render(
     <AppearanceProvider>
@@ -28,6 +28,11 @@ function mount(options: { login?: PasswordLogin; binding?: boolean } = {}) {
           shared={sharedBrowser}
           demoWorkspace={options.login ? undefined : createDemoWorkspace()}
           bindingAttempt={options.binding ? "setup" : undefined}
+          teamHost={options.embedded
+            ? options.binding
+              ? { kind: "binding", origin: "https://hosting.example.test", notify: vi.fn() }
+              : { kind: "management" }
+            : undefined}
           invalidLink={false}
         />
       </LocaleProvider>
@@ -35,6 +40,15 @@ function mount(options: { login?: PasswordLogin; binding?: boolean } = {}) {
   );
   return client;
 }
+
+it.each([false, true])("keeps embedded sign-in on the deployment without Console links (binding %s)", (binding) => {
+  mount({ binding, embedded: true, login: { run: vi.fn() } });
+  expect(screen.getByText("console.example")).toBeTruthy();
+  expect(screen.getByRole("heading", { name: binding ? "Sign in as an Owner" : "Sign in to your teams" })).toBeTruthy();
+  expect(screen.queryByRole("link")).toBeNull();
+  expect(screen.getByLabelText("Username")).toBeTruthy();
+  expect(screen.getByLabelText("Account password")).toBeTruthy();
+});
 
 it("keeps cancellation available while the password worker is running and clears its input", async () => {
   let signal!: AbortSignal;

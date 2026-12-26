@@ -6,6 +6,7 @@ import { takeTeamBindingFragment } from "./team-binding";
 
 export type ConsoleEntry =
   | { kind: "operator"; setupToken?: string; invalidLink: boolean }
+  | { kind: "management"; invalidLink: boolean }
   | { kind: "binding"; attempt?: string; invalidLink: boolean }
   | { kind: "account"; target?: JoinTarget; invalidLink: boolean };
 
@@ -13,6 +14,11 @@ export function consoleEntry(
   url: URL,
   replace: (path: string) => void,
 ): ConsoleEntry {
+  if (url.pathname === "/manage-team") {
+    const invalidLink = url.protocol !== "https:" || url.href !== url.origin + url.pathname;
+    if (invalidLink) replace(url.pathname);
+    return { kind: "management", invalidLink };
+  }
   if (url.pathname === hostedTeamBindingConsolePath) {
     try {
       return { kind: "binding", attempt: takeTeamBindingFragment(url, replace), invalidLink: false };

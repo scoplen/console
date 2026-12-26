@@ -7,8 +7,11 @@ approve temporary access and check who changed what in the audit log.
 
 ## Open the Console
 
-Start at your Scoplen Server's HTTPS address. For an invitation, a hosting
-request or first-time setup, follow the full link you received.
+For a self-hosted server, start at its HTTPS address. For an invitation,
+a hosting request or first-time setup, follow the full link you received.
+If your provider manages browser access, open [Teams in the hosting
+service](docs/guide.md#connect-a-hosted-team) to manage your team and
+review binding requests.
 
 | Path | What you can do |
 | --- | --- |
