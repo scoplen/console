@@ -1731,25 +1731,20 @@ export function TeamWorkspace({
                             ownerAllowed={owner}
                             disabled={disabled}
                           />
-                          <FormField label={t("Status", "状态")}>
-                            <select
-                              value={memberStatus}
-                              onChange={(event) =>
-                                setMemberStatus(
-                                  event.target.value as "active" | "suspended",
-                                )
-                              }
-                              disabled={disabled}
-                              className="ui-select h-10 w-full px-3 text-sm"
-                            >
-                              <option value="active">
-                                {t("Active", "有效")}
-                              </option>
-                              <option value="suspended">
-                                {t("Suspended", "已停用")}
-                              </option>
-                            </select>
-                          </FormField>
+                          <ChoiceSelect
+                            label={t("Status", "状态")}
+                            placeholder={t("Select a status", "选择状态")}
+                            value={memberStatus}
+                            disabled={disabled}
+                            wrap
+                            options={[
+                              { id: "active", label: t("Active", "有效") },
+                              { id: "suspended", label: t("Suspended", "已停用") },
+                            ]}
+                            onChange={(status) => {
+                              if (status === "active" || status === "suspended") setMemberStatus(status);
+                            }}
+                          />
                           <p className="m-0 text-xs text-muted-foreground">
                             {t(
                               "Only an Owner may change an Owner. At least one active Owner must remain. A removed membership requires a new invitation.",

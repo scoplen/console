@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { useState, type ReactNode } from "react";
+import { ChoiceSelect } from "~/components/scoplen/choice-select";
 import { Alert, AlertDescription } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
 import { Card, CardContent, CardHeader } from "~/components/ui/card";
@@ -102,35 +103,28 @@ function RefSelect({
   name: string;
   value?: string;
   resources: { id: string; label: string }[];
-  optional?: string;
+  optional: string;
   label: string;
   disabled?: boolean;
   exclude?: string;
 }) {
   const { t } = useLocale();
+  const [selected, setSelected] = useState(value ?? "");
   const visible = resources.filter((item) => item.id !== exclude);
+  if (value && !visible.some((item) => item.id === value)) {
+    visible.unshift({ id: value, label: `${t("Not in this loaded view", "当前列表中不可见")} · ${value}` });
+  }
   return (
-    <Field label={label}>
-      <select
-        name={name}
-        defaultValue={value ?? ""}
-        disabled={disabled}
-        required={!optional}
-        className="ui-select h-10 w-full px-3 text-sm"
-      >
-        <option value="">{optional ?? t("Select…", "请选择…")}</option>
-        {value && !visible.some((item) => item.id === value) ? (
-          <option value={value}>
-            {t("Not in this loaded view", "当前列表中不可见")} · {value}
-          </option>
-        ) : null}
-        {visible.map((item) => (
-          <option key={item.id} value={item.id}>
-            {item.label}
-          </option>
-        ))}
-      </select>
-    </Field>
+    <ChoiceSelect
+      label={label}
+      placeholder={optional}
+      name={name}
+      value={selected}
+      disabled={disabled}
+      options={[{ id: "", label: optional }, ...visible]}
+      onChange={setSelected}
+      wrap
+    />
   );
 }
 
@@ -195,6 +189,7 @@ export function ResourceEditor({
       : undefined;
   const [routeKind, setRouteKind] = useState(Number(initial.kind ?? 1));
   const [profileHost, setProfileHost] = useState(String(initial.host ?? loginHost?.id ?? ""));
+  const [missingHost, setMissingHost] = useState(false);
   const [groupMembers, setGroupMembers] = useState<string[]>(
     initialGroup?.members ?? [],
   );
@@ -204,9 +199,27 @@ export function ResourceEditor({
       label: (item.data.fields as { name?: string }).name ?? item.id,
     }));
   const optional = t("None", "无");
+  const hostPlaceholder = t("Select a Host…", "请选择主机…");
+  const hostOptions = kind === "access-profiles" ? labels("hosts") : [];
+  if (loginHost) {
+    const reviewed = hostOptions.find((host) => host.id === loginHost.id);
+    if (reviewed) reviewed.label = loginHost.data.fields.name;
+    else hostOptions.unshift({ id: loginHost.id, label: loginHost.data.fields.name });
+  }
+  if (initial.host && !hostOptions.some((host) => host.id === initial.host)) {
+    hostOptions.unshift({
+      id: String(initial.host),
+      label: `${t("Not in this loaded view", "当前列表中不可见")} · ${initial.host}`,
+    });
+  }
 
   async function submit(form: HTMLFormElement) {
+    if (disabled || saving) return;
     setError(false);
+    if (kind === "access-profiles" && !profileHost) {
+      setMissingHost(true);
+      return;
+    }
     let fields: AnyFields;
     try {
       const data = new FormData(form);
@@ -347,6 +360,7 @@ export function ResourceEditor({
                           label: `${profile.data.fields.name ?? profile.data.fields.username} · ${profile.data.fields.username}`,
                         }))}
                       optional={optional}
+                      disabled={disabled}
                       label={t("Default Login", "默认登录配置")}
                     />
                   ) : (
@@ -409,34 +423,20 @@ export function ResourceEditor({
 
               {kind === "access-profiles" ? (
                 <>
-                  <Field label={t("Host", "主机")}>
-                    <select
-                      name="host"
-                      value={profileHost}
-                      onChange={(event) => setProfileHost(event.target.value)}
-                      required
-                      className="ui-select h-10 w-full px-3 text-sm"
-                    >
-                      <option value="">{t("Select a Host…", "请选择主机…")}</option>
-                      {loginHost && !inventory.hosts.some((h) => h.id === loginHost.id) ? (
-                        <option value={loginHost.id}>{loginHost.data.fields.name}</option>
-                      ) : null}
-                      {initial.host &&
-                      !inventory.hosts.some((h) => h.id === initial.host) ? (
-                        <option value={String(initial.host)}>
-                          {t("Not in this loaded view", "当前列表中不可见")} ·{" "}
-                          {String(initial.host)}
-                        </option>
-                      ) : null}
-                      {inventory.hosts.map((host) => (
-                        <option key={host.id} value={host.id}>
-                          {host.id === loginHost?.id
-                            ? loginHost.data.fields.name
-                            : host.data.fields.name}
-                        </option>
-                      ))}
-                    </select>
-                  </Field>
+                  <ChoiceSelect
+                    label={t("Host", "主机")}
+                    name="host"
+                    value={profileHost}
+                    placeholder={hostPlaceholder}
+                    options={[{ id: "", label: hostPlaceholder }, ...hostOptions]}
+                    disabled={disabled}
+                    error={missingHost ? t("Select a Host to save this Login.", "请选择主机以保存登录配置。") : undefined}
+                    onChange={(id) => {
+                      setProfileHost(id);
+                      setMissingHost(false);
+                    }}
+                    wrap
+                  />
 
                   <div className="grid gap-4 sm:grid-cols-2">
                     <Field
@@ -474,6 +474,7 @@ export function ResourceEditor({
                     }
                     resources={labels("routes")}
                     optional={t("Direct", "直连")}
+                    disabled={disabled}
                     label={t("Route", "路由")}
                   />
 
@@ -531,6 +532,7 @@ export function ResourceEditor({
                     value={initial.parent as string | undefined}
                     resources={labels("host-groups")}
                     optional={optional}
+                    disabled={disabled}
                     label={t("Parent host group", "上级主机分组")}
                     exclude={original?.id}
                   />
@@ -564,32 +566,22 @@ export function ResourceEditor({
                       required
                     />
                   </Field>
-                  <Field label={t("Route type", "路由类型")}>
-                    <select
-                      name="kind"
-                      value={routeKind}
-                      onChange={(event) =>
-                        setRouteKind(Number(event.target.value))
-                      }
-                      className="ui-select h-10 w-full px-3 text-sm"
-                    >
-                      <option value={1}>
-                        {t("SSH jump chain", "SSH 跳板链")}
-                      </option>
-                      <option value={2}>
-                        {t("SOCKS5 proxy", "SOCKS5 代理")}
-                      </option>
-                      <option value={3}>
-                        {t("HTTP CONNECT proxy", "HTTP CONNECT 代理")}
-                      </option>
-                      <option value={4}>
-                        {t("Command (desktop)", "命令（桌面端）")}
-                      </option>
-                      <option value={5}>
-                        {t("Managed gateway network", "托管网关网络")}
-                      </option>
-                    </select>
-                  </Field>
+                  <ChoiceSelect
+                    label={t("Route type", "路由类型")}
+                    name="kind"
+                    value={String(routeKind)}
+                    placeholder={t("Select a route type", "选择路由类型")}
+                    options={[
+                      { id: "1", label: t("SSH jump chain", "SSH 跳板链") },
+                      { id: "2", label: t("SOCKS5 proxy", "SOCKS5 代理") },
+                      { id: "3", label: t("HTTP CONNECT proxy", "HTTP CONNECT 代理") },
+                      { id: "4", label: t("Command (desktop)", "命令（桌面端）") },
+                      { id: "5", label: t("Managed gateway network", "托管网关网络") },
+                    ]}
+                    disabled={disabled}
+                    onChange={(id) => setRouteKind(Number(id))}
+                    wrap
+                  />
                   {routeKind === 1 ? (
                     <Field
                       label={t(

@@ -31,6 +31,9 @@ export function ChoiceSelect({
   placeholder,
   options,
   value,
+  name,
+  error,
+  wrap = false,
   disabled = false,
   size = "field",
   onChange,
@@ -40,6 +43,9 @@ export function ChoiceSelect({
   placeholder: string;
   options: ChoiceOption[];
   value: string;
+  name?: string;
+  error?: string;
+  wrap?: boolean;
   disabled?: boolean;
   size?: "compact" | "field";
   onChange: (value: string) => void;
@@ -51,6 +57,11 @@ export function ChoiceSelect({
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
   const selected = options.find((option) => option.id === value);
+  const labelStyle = wrap ? "wrap-anywhere whitespace-normal" : "truncate";
+
+  useEffect(() => {
+    if (error) trigger.current?.focus();
+  }, [error]);
 
   useEffect(() => {
     if (open) list.current?.focus();
@@ -119,6 +130,7 @@ export function ChoiceSelect({
         if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
       }}
     >
+      {name ? <input type="hidden" name={name} value={value} disabled={disabled} /> : null}
       {label ? (
         <span id={`${id}-label`} className="text-sm font-medium text-foreground">
           {label}
@@ -130,6 +142,8 @@ export function ChoiceSelect({
         disabled={disabled || !options.length}
         aria-labelledby={label ? `${id}-label ${id}-value` : `${id}-value`}
         aria-haspopup="listbox"
+        aria-invalid={error ? true : undefined}
+        aria-describedby={error ? `${id}-error` : undefined}
         aria-expanded={open && !disabled}
         aria-controls={open && !disabled ? `${id}-list` : undefined}
         onClick={() => (open ? close() : show())}
@@ -144,10 +158,11 @@ export function ChoiceSelect({
           size === "field"
             ? "ui-input h-10 px-3 text-sm"
             : "ui-control h-8 bg-raised px-2.5 text-xs",
+          wrap && (size === "field" ? "h-auto min-h-10 py-2" : "h-auto min-h-8 py-1"),
           "transition-[background-color,box-shadow] duration-(--duration-micro) hover:bg-inset disabled:cursor-not-allowed disabled:opacity-55",
         )}
       >
-        <span id={`${id}-value`} className="min-w-0 flex-1 truncate">
+        <span id={`${id}-value`} className={cn("min-w-0 flex-1", labelStyle)}>
           {selected ? selected.label : placeholder}
         </span>
         <ChevronDown
@@ -158,6 +173,7 @@ export function ChoiceSelect({
           )}
         />
       </button>
+      {error ? <p id={`${id}-error`} role="alert" className="m-0 text-xs text-attention">{error}</p> : null}
       {open && !disabled ? (
         <ul
           id={`${id}-list`}
@@ -197,13 +213,14 @@ export function ChoiceSelect({
                   {isSelected ? <Check className="size-3.5" /> : null}
                 </span>
                 <span className="min-w-0">
-                  <span className="block truncate font-medium">
+                  <span className={cn("block font-medium", labelStyle)}>
                     {option.label}
                   </span>
                   {option.detail ? (
                     <small
                       className={cn(
-                        "block truncate text-xs",
+                        "block text-xs",
+                        labelStyle,
                         isActive
                           ? "text-primary-foreground/85"
                           : "text-muted-foreground",

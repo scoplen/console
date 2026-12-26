@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
+import { ResourceEditor } from "~/components/console/resource-editor";
 import { TeamWorkspace } from "~/components/console/team-workspace";
 import { createDemoWorkspace } from "~/lib/dev-demo";
 import { LocaleProvider } from "~/lib/locale";
@@ -160,19 +161,19 @@ it("reviews the latest member and blocks a conflicting edit until an explicit re
   await screen.findByRole("button", { name: "Edit bob" });
   const current = await other.updateMember(team, bob, { roles: ["approver"], status: "suspended" });
   click("Edit bob");
-  expect((await screen.findByLabelText("Status") as HTMLSelectElement).value).toBe("suspended");
+  expect(await screen.findByRole("button", { name: "Status Suspended" })).toBeTruthy();
   expect((screen.getByLabelText("Member") as HTMLInputElement).checked).toBe(false);
   expect(screen.queryByRole("button", { name: "Refresh view" })).toBeNull();
   await other.updateMember(team, current, { roles: ["member"], status: "active" });
   fireEvent.click(screen.getByLabelText("Member"));
   click("Save membership");
   await screen.findByText(/Choose Refresh view/);
-  expect(screen.queryByLabelText("Status")).toBeNull();
+  expect(screen.queryByRole("button", { name: /^Status / })).toBeNull();
   expect(screen.queryByRole("button", { name: "Edit bob" })).toBeNull();
   click("Refresh view");
   await screen.findByRole("button", { name: "Edit bob" });
   click("Edit bob");
-  expect((await screen.findByLabelText("Status") as HTMLSelectElement).value).toBe("active");
+  expect(await screen.findByRole("button", { name: "Status Active" })).toBeTruthy();
   const writes = transport.request.mock.calls.filter(([method]) => method === "PATCH");
   expect(writes).toHaveLength(1);
   expect(writes[0]![2]?.etag).toBe(current.etag);
@@ -182,15 +183,19 @@ it("distinguishes native suspension from reactivation before saving", async () =
   const { transport } = await mount();
   click("Members");
   fireEvent.click(await screen.findByRole("button", { name: "Edit bob" }));
-  const status = await screen.findByLabelText("Status");
-  fireEvent.change(status, { target: { value: "suspended" } });
+  const status = await screen.findByRole("button", { name: "Status Active" });
+  fireEvent.keyDown(status, { key: "ArrowDown" });
+  fireEvent.keyDown(screen.getByRole("listbox"), { key: "End" });
+  fireEvent.keyDown(screen.getByRole("listbox"), { key: "Enter" });
+  expect(document.activeElement).toBe(button("Status Suspended"));
   const warning = screen.getByText(/withdraws this member’s Grants/);
   expect(warning.textContent).toMatch(/KRL.*RevokedKeys.*direct.*Gateway/);
   expect(transport.request.mock.calls.every(([method]) => method === "GET")).toBe(true);
   click("Save membership");
   await screen.findByText("Membership updated.");
   click("Edit bob");
-  fireEvent.change(await screen.findByLabelText("Status"), { target: { value: "active" } });
+  fireEvent.click(await screen.findByRole("button", { name: "Status Suspended" }));
+  fireEvent.click(screen.getByRole("option", { name: "Active" }));
   expect(screen.getByText(/does not restore withdrawn Grants or revoked certificates/)).toBeTruthy();
   expect(transport.request.mock.calls.filter(([method]) => method === "PATCH")).toHaveLength(1);
 });
@@ -226,11 +231,11 @@ it("rejects a changed login between member review and submission", async () => {
   const { transport } = await mount();
   click("Members");
   fireEvent.click(await screen.findByRole("button", { name: "Edit bob" }));
-  await screen.findByLabelText("Status");
+  await screen.findByRole("button", { name: "Status Active" });
   transport.sessionGeneration = (transport.sessionGeneration ?? 0) + 1;
   click("Save membership");
   await screen.findByText(/Choose Refresh view/);
-  expect(screen.queryByLabelText("Status")).toBeNull();
+  expect(screen.queryByRole("button", { name: /^Status / })).toBeNull();
   expect(transport.request.mock.calls.every(([method]) => method === "GET")).toBe(true);
 });
 
@@ -559,8 +564,8 @@ it("preselects the reviewed Host and preserves the exact Direct Login for defaul
   const { transport, host, team, other } = await mount();
   fireEvent.click(screen.getByRole("button", { name: /^prod-api-01/ }));
   click("Add Login");
-  const selected = await screen.findByLabelText("Host") as HTMLSelectElement;
-  expect(selected.value).toBe(host.id);
+  const selected = await screen.findByRole("button", { name: "Host prod-api-01" });
+  expect(new FormData(selected.closest("form")!).get("host")).toBe(host.id);
   expect(transport.request.mock.calls.some(([method, path]) =>
     method === "GET" && path.endsWith(`/hosts/${host.id}`))).toBe(true);
   fireEvent.change(screen.getByLabelText("Remote username"), { target: { value: " ops  review " } });
@@ -571,12 +576,106 @@ it("preselects the reviewed Host and preserves the exact Direct Login for defaul
   )!;
   expect(saved.data.fields).toMatchObject({ host: host.id, route: 0 });
   click("Edit prod-api-01");
-  const picker = await screen.findByLabelText("Default Login");
-  fireEvent.change(picker, { target: { value: saved.id } });
+  const picker = await screen.findByRole("button", { name: /^Default Login / });
+  fireEvent.click(picker);
+  fireEvent.click(screen.getByRole("option", { name: /ops review/ }));
+  expect(new FormData(picker.closest("form")!).get("default_profile")).toBe(saved.id);
   click("Save");
   await screen.findByText(/Resource saved/);
   const revised = await other.readResource(team, "hosts", host.id);
   expect(revised.data.fields.default_profile).toBe(saved.id);
+});
+
+it("requires a Host before saving a Login and restores Direct after clearing a Route", async () => {
+  const { transport, other, host, team } = await mount();
+  click("Logins");
+  await screen.findByText("ops-bastion");
+  fireEvent.click(create());
+  const selector = await screen.findByRole("button", { name: "Host Select a Host…" });
+  fireEvent.change(screen.getByLabelText("Remote username"), { target: { value: "review" } });
+  click("Save");
+  expect(document.activeElement).toBe(selector);
+  expect(selector.getAttribute("aria-invalid")).toBe("true");
+  expect(transport.request.mock.calls.every(([method]) => method === "GET")).toBe(true);
+  fireEvent.click(selector);
+  fireEvent.click(screen.getByRole("option", { name: "prod-api-01" }));
+  expect(selector.hasAttribute("aria-invalid")).toBe(false);
+  click("Route Direct");
+  fireEvent.click(screen.getByRole("option", { name: "ap-east-bastion" }));
+  const route = (await other.list(team, "routes")).items[0]!;
+  const form = selector.closest("form")!;
+  expect(new FormData(form).get("route")).toBe(route.id);
+  click("Route ap-east-bastion");
+  fireEvent.click(screen.getByRole("option", { name: "Direct" }));
+  expect(new FormData(form).get("route")).toBe("");
+  click("Save");
+  await screen.findByText(/Resource saved/);
+  const saved = (await other.list(team, "access-profiles")).items.find(
+    ({ data }) => data.fields.username === "review",
+  );
+  expect(saved?.data.fields).toMatchObject({ host: host.id, route: 0 });
+});
+
+it("preserves unloaded Host and Route references while locking and reloading the editor", async () => {
+  const { api } = createDemoWorkspace();
+  await api.profile();
+  const team = (await api.organizations()).items[0]!.id;
+  const login = (await api.list(team, "access-profiles")).items[0]!;
+  const hosts = (await api.list(team, "hosts")).items;
+  const routes = (await api.list(team, "routes")).items;
+  const save = vi.fn();
+  const editor = (disabled: boolean, loaded: boolean) => (
+    <LocaleProvider initial="en">
+      <ResourceEditor
+        kind="access-profiles"
+        original={login}
+        inventory={{
+          hosts: loaded ? hosts : [], routes: loaded ? routes : [],
+          "host-groups": [], "access-profiles": [],
+        }}
+        members={[]}
+        disabled={disabled}
+        saving={false}
+        onSave={save}
+        onCancel={vi.fn()}
+      />
+    </LocaleProvider>
+  );
+  const view = render(editor(false, false));
+  const host = button(`Host Not in this loaded view · ${login.data.fields.host}`);
+  const route = button(`Route Not in this loaded view · ${login.data.fields.route}`);
+  const form = host.closest("form")!;
+  expect(new FormData(form).get("host")).toBe(login.data.fields.host);
+  expect(new FormData(form).get("route")).toBe(login.data.fields.route);
+  view.rerender(editor(true, false));
+  expect(host.matches(":disabled")).toBe(true);
+  expect(route.matches(":disabled")).toBe(true);
+  expect(new FormData(form).has("host")).toBe(false);
+  fireEvent.submit(form);
+  expect(save).not.toHaveBeenCalled();
+  view.rerender(editor(false, true));
+  expect(button("Host prod-api-01")).toBe(host);
+  expect(button("Route ap-east-bastion")).toBe(route);
+  click("Save");
+  expect(save).toHaveBeenCalledWith(login.data.fields);
+});
+
+it("keeps the selected route type and submits only its settings", async () => {
+  const { other, team } = await mount();
+  click("Routes");
+  await screen.findByText("ap-east-bastion");
+  fireEvent.click(create());
+  const selector = await screen.findByRole("button", { name: "Route type SSH jump chain" });
+  fireEvent.change(screen.getByLabelText("Route name"), { target: { value: "Ops proxy" } });
+  fireEvent.click(selector);
+  fireEvent.click(screen.getByRole("option", { name: "SOCKS5 proxy" }));
+  expect(new FormData(selector.closest("form")!).get("kind")).toBe("2");
+  expect(screen.queryByLabelText("Ordered jump Login IDs")).toBeNull();
+  fireEvent.change(screen.getByLabelText("Proxy address (host:port)"), { target: { value: "proxy.example:1080" } });
+  click("Save");
+  await screen.findByText(/Resource saved/);
+  const route = (await other.list(team, "routes")).items.find(({ data }) => data.fields.name === "Ops proxy");
+  expect(route?.data.fields).toEqual({ name: "Ops proxy", kind: 2, proxy: "proxy.example:1080" });
 });
 
 it("does not offer a Login for a Host that disappeared after selection", async () => {
